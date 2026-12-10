@@ -1,0 +1,2595 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+<script data-egs-run-shim>
+(function () {
+  var EXEC_URL = "https://script.google.com/macros/s/AKfycbxWXtnpdwmUozXYCORxL-69KDNurstB5f7COY-djwxi-rafhODGdn_jhIDDVvvYJGS27A/exec";
+  var MSG_NETWORK = '\u0e40\u0e0a\u0e37\u0e48\u0e2d\u0e21\u0e15\u0e48\u0e2d\u0e23\u0e30\u0e1a\u0e1a\u0e2b\u0e25\u0e31\u0e07\u0e1a\u0e49\u0e32\u0e19\u0e44\u0e21\u0e48\u0e44\u0e14\u0e49 \u0e01\u0e23\u0e38\u0e13\u0e32\u0e15\u0e23\u0e27\u0e08\u0e2d\u0e34\u0e19\u0e40\u0e17\u0e2d\u0e23\u0e4c\u0e40\u0e19\u0e47\u0e15\u0e41\u0e25\u0e49\u0e27\u0e25\u0e2d\u0e07\u0e43\u0e2b\u0e21\u0e48';
+  var MSG_BAD_ANSWER = '\u0e23\u0e30\u0e1a\u0e1a\u0e2b\u0e25\u0e31\u0e07\u0e1a\u0e49\u0e32\u0e19\u0e15\u0e2d\u0e1a\u0e01\u0e25\u0e31\u0e1a\u0e1c\u0e34\u0e14\u0e23\u0e39\u0e1b\u0e41\u0e1a\u0e1a \u0e01\u0e23\u0e38\u0e13\u0e32\u0e25\u0e2d\u0e07\u0e43\u0e2b\u0e21\u0e48\u0e2d\u0e35\u0e01\u0e04\u0e23\u0e31\u0e49\u0e07';
+  var MSG_FILE = '\u0e2b\u0e19\u0e49\u0e32\u0e19\u0e35\u0e49\u0e22\u0e31\u0e07\u0e2a\u0e48\u0e07\u0e44\u0e1f\u0e25\u0e4c\u0e41\u0e19\u0e1a\u0e08\u0e32\u0e01\u0e1f\u0e2d\u0e23\u0e4c\u0e21\u0e44\u0e21\u0e48\u0e44\u0e14\u0e49 \u0e01\u0e23\u0e38\u0e13\u0e32\u0e15\u0e31\u0e14\u0e0a\u0e48\u0e2d\u0e07\u0e41\u0e19\u0e1a\u0e44\u0e1f\u0e25\u0e4c\u0e2d\u0e2d\u0e01';
+  var MSG_ARGS = '\u0e02\u0e49\u0e2d\u0e21\u0e39\u0e25\u0e17\u0e35\u0e48\u0e2a\u0e48\u0e07\u0e44\u0e1b\u0e15\u0e49\u0e2d\u0e07\u0e40\u0e1b\u0e47\u0e19\u0e04\u0e48\u0e32\u0e17\u0e35\u0e48\u0e41\u0e1b\u0e25\u0e07\u0e40\u0e1b\u0e47\u0e19 JSON \u0e44\u0e14\u0e49';
+
+  function toError(name, message, cause) {
+    var err = new Error(message);
+    if (name) err.name = name;
+    if (cause !== undefined) err.cause = cause;
+    return err;
+  }
+
+  function addField(out, name, value) {
+    if (!(name in out)) { out[name] = value; return; }
+    if (!Array.isArray(out[name])) out[name] = [out[name]];
+    out[name].push(value);
+  }
+
+  function formToObject(form) {
+    var out = {};
+    var els = form.elements || [];
+    for (var i = 0; i < els.length; i++) {
+      var el = els[i];
+      var type = String(el.type || '').toLowerCase();
+      if (!el.name || el.disabled) continue;
+      if (type === 'file') {
+        if (el.files && el.files.length) throw toError('EgsFormError', MSG_FILE);
+        continue;
+      }
+      if (type === 'submit' || type === 'button' || type === 'reset' || type === 'image' || type === 'fieldset') continue;
+      if ((type === 'checkbox' || type === 'radio') && !el.checked) continue;
+      if (type === 'select-multiple') {
+        var opts = el.options || [];
+        for (var j = 0; j < opts.length; j++) if (opts[j].selected) addField(out, el.name, opts[j].value);
+        continue;
+      }
+      addField(out, el.name, el.value);
+    }
+    return out;
+  }
+
+  function isForm(v) {
+    return !!v && typeof v === 'object' && String(v.tagName || '').toUpperCase() === 'FORM';
+  }
+
+  function prepareArgs(args) {
+    if (args.length === 1 && isForm(args[0])) return [formToObject(args[0])];
+    return args;
+  }
+
+  function parseAnswer(text) {
+    var data;
+    try { data = JSON.parse(text); } catch (e) { throw toError('EgsRemoteError', MSG_BAD_ANSWER, e); }
+    if (!data || typeof data !== 'object' || typeof data.ok !== 'boolean') throw toError('EgsRemoteError', MSG_BAD_ANSWER);
+    return data;
+  }
+
+  function settle(state, value, err) {
+    if (err) {
+      if (state.fail) state.fail(err, state.user);
+      else console.error('google.script.run.' + state.fn + ' failed:', err);
+      return;
+    }
+    if (state.ok) state.ok(value, state.user);
+  }
+
+  function send(state, args) {
+    var body;
+    try {
+      body = JSON.stringify({ fn: state.fn, args: prepareArgs(args) });
+    } catch (e) {
+      var err = e && e.name === 'EgsFormError' ? e : toError('EgsArgsError', MSG_ARGS, e);
+      Promise.resolve().then(function () { settle(state, undefined, err); });
+      return;
+    }
+    fetch(EXEC_URL, { method: 'POST', body: body, redirect: 'follow' })
+      .then(function (res) { return res.text(); }, function (e) { throw toError('EgsNetworkError', MSG_NETWORK, e); })
+      .then(parseAnswer)
+      .then(function (data) { return { data: data }; }, function (e) { return { err: e }; })
+      .then(function (r) {
+        if (r.err) return settle(state, undefined, r.err);
+        if (r.data.ok) return settle(state, r.data.value, null);
+        var e = r.data.error || {};
+        settle(state, undefined, toError(e.name ? String(e.name) : 'Error', e.message !== undefined ? String(e.message) : 'Error'));
+      });
+  }
+
+  var SKIP = { then: 1, toJSON: 1, constructor: 1, valueOf: 1, toString: 1, inspect: 1 };
+
+  function makeRunner(state) {
+    return new Proxy({}, {
+      get: function (_, prop) {
+        if (typeof prop !== 'string' || SKIP[prop]) return undefined;
+        if (prop === 'withSuccessHandler') return function (h) { return makeRunner({ ok: h, fail: state.fail, user: state.user }); };
+        if (prop === 'withFailureHandler') return function (h) { return makeRunner({ ok: state.ok, fail: h, user: state.user }); };
+        if (prop === 'withUserObject') return function (u) { return makeRunner({ ok: state.ok, fail: state.fail, user: u }); };
+        return function () {
+          send({ ok: state.ok, fail: state.fail, user: state.user, fn: prop }, Array.prototype.slice.call(arguments));
+        };
+      }
+    });
+  }
+
+  function currentLocation() {
+    var params = new URLSearchParams(window.location.search);
+    var parameter = {}, parameters = {};
+    params.forEach(function (value, key) {
+      if (!(key in parameter)) parameter[key] = value;
+      (parameters[key] = parameters[key] || []).push(value);
+    });
+    return { hash: window.location.hash.replace(/^#/, ''), parameter: parameter, parameters: parameters };
+  }
+
+  function buildUrl(params, hash) {
+    var search = window.location.search;
+    if (params && typeof params === 'object') {
+      var q = new URLSearchParams();
+      Object.keys(params).forEach(function (k) {
+        var v = params[k];
+        if (Array.isArray(v)) v.forEach(function (x) { q.append(k, String(x)); });
+        else if (v !== undefined && v !== null) q.append(k, String(v));
+      });
+      var s = q.toString();
+      search = s ? '?' + s : '';
+    }
+    var h = hash === undefined || hash === null ? window.location.hash : (hash ? '#' + String(hash).replace(/^#/, '') : '');
+    return window.location.pathname + search + h;
+  }
+
+  var changeHandler = null;
+  window.addEventListener('popstate', function (ev) {
+    if (changeHandler) changeHandler({ state: ev.state, location: currentLocation() });
+  });
+
+  var noop = function () {};
+  window.google = {
+    script: {
+      run: makeRunner({ ok: null, fail: null, user: undefined }),
+      host: { close: noop, setHeight: noop, setWidth: noop, editor: { focus: noop }, origin: window.location.origin },
+      url: { getLocation: function (cb) { if (cb) cb(currentLocation()); } },
+      history: {
+        push: function (state, params, hash) { window.history.pushState(state === undefined ? null : state, '', buildUrl(params, hash)); },
+        replace: function (state, params, hash) { window.history.replaceState(state === undefined ? null : state, '', buildUrl(params, hash)); },
+        setChangeHandler: function (fn) { changeHandler = typeof fn === 'function' ? fn : null; }
+      }
+    }
+  };
+})();
+</script>
+  <base target="_top">
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#0d6efd">
+  <title>ระบบจัดการแข่งขันกีฬา</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Sarabun:wght@300;400;500;600;700&display=swap" rel="stylesheet">
+  <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3/dist/css/bootstrap.min.css" rel="stylesheet">
+  <link href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1/font/bootstrap-icons.min.css" rel="stylesheet">
+  <script>
+    (function () {
+      try {
+        if (localStorage.getItem('sportsapp_theme') === 'dark') {
+          document.documentElement.classList.add('dark');
+          document.documentElement.setAttribute('data-bs-theme', 'dark');
+        }
+      } catch (e) {}
+    })();
+  </script>
+  <style>
+  :root {
+    --app-bg: #f3f5f9;
+    --app-surface: #ffffff;
+    --app-surface-2: #f8fafc;
+    --app-text: #1e293b;
+    --app-muted: #64748b;
+    --app-border: #e2e8f0;
+    --brand: #0d6efd;
+    --brand-soft: rgba(13, 110, 253, .10);
+    --sidebar-bg: #0f172a;
+    --sidebar-text: #cbd5e1;
+    --sidebar-hover: rgba(255, 255, 255, .06);
+    --radius: 14px;
+    --bs-primary: #0d6efd;
+    --bs-primary-rgb: 13, 110, 253;
+  }
+  html.dark {
+    --app-bg: #0b1120;
+    --app-surface: #131c2e;
+    --app-surface-2: #1a2438;
+    --app-text: #e2e8f0;
+    --app-muted: #94a3b8;
+    --app-border: #26324a;
+    --brand-soft: rgba(96, 165, 250, .16);
+    --sidebar-bg: #070c18;
+  }
+  body {
+    font-family: 'Sarabun', system-ui, -apple-system, sans-serif;
+    background: var(--app-bg) !important;
+    color: var(--app-text);
+    font-size: 1rem;
+    min-height: 100vh;
+  }
+  .text-muted { color: var(--app-muted) !important; }
+  .card {
+    background: var(--app-surface);
+    border: 1px solid var(--app-border);
+    border-radius: var(--radius);
+    box-shadow: 0 1px 2px rgba(15, 23, 42, .04);
+  }
+  .form-control, .form-select { border-radius: 10px; min-height: 44px; }
+  .btn { border-radius: 10px; }
+  .btn-lg { min-height: 50px; }
+  .form-label { font-weight: 600; margin-bottom: .35rem; }
+  .btn-icon {
+    width: 42px; height: 42px; display: inline-flex; align-items: center; justify-content: center;
+    border-radius: 10px; border: 1px solid var(--app-border); background: var(--app-surface); color: var(--app-text);
+  }
+  .btn-icon:hover { background: var(--app-surface-2); }
+
+  /* ---------- หน้าล็อกอิน / ตั้งค่าครั้งแรก ---------- */
+  .auth-wrap { min-height: 100vh; display: flex; align-items: center; justify-content: center; padding: 24px 16px; position: relative; }
+  .auth-card { width: 100%; max-width: 440px; }
+  .auth-logo {
+    width: 64px; height: 64px; border-radius: 18px; margin: 0 auto; display: flex; align-items: center; justify-content: center;
+    font-size: 2rem; background: var(--brand-soft); color: var(--brand);
+  }
+  .auth-theme { position: absolute; top: 16px; right: 16px; }
+  .boot { min-height: 100vh; display: flex; flex-direction: column; gap: 12px; align-items: center; justify-content: center; color: var(--app-muted); }
+
+  /* ---------- เมนูข้าง ---------- */
+  #sidebar { background: var(--sidebar-bg) !important; color: var(--sidebar-text); width: 260px; }
+  #sidebar .offcanvas-header { border-bottom: 1px solid rgba(255, 255, 255, .08); }
+  @media (min-width: 992px) {
+    #sidebar.offcanvas-lg {
+      position: fixed !important; top: 0; bottom: 0; left: 0; width: 250px;
+      background: var(--sidebar-bg) !important; z-index: 1030; overflow-y: auto;
+    }
+    .app-main-wrap { margin-left: 250px; }
+  }
+  .sidebar-brand { display: flex; align-items: center; gap: .6rem; padding: 1.1rem 1rem .9rem; color: #fff; }
+  .sidebar-brand .logo {
+    width: 38px; height: 38px; border-radius: 11px; flex: 0 0 38px; display: flex; align-items: center; justify-content: center;
+    background: var(--brand); color: #fff; font-size: 1.2rem;
+  }
+  .sidebar-brand .name { font-weight: 700; line-height: 1.2; font-size: .98rem; }
+  .app-nav { padding: .5rem .75rem 1.5rem; gap: 2px; }
+  .app-nav .nav-link {
+    display: flex; align-items: center; gap: .75rem; width: 100%; text-align: left; border: 0; background: transparent;
+    color: var(--sidebar-text); padding: .7rem .9rem; border-radius: 10px; font-size: 1rem;
+  }
+  .app-nav .nav-link i { font-size: 1.15rem; width: 1.3rem; text-align: center; }
+  .app-nav .nav-link:hover { background: var(--sidebar-hover); color: #fff; }
+  .app-nav .nav-link.active { background: var(--brand); color: #fff; box-shadow: 0 4px 14px rgba(13, 110, 253, .35); }
+  .app-nav .nav-link:focus-visible { outline: 2px solid #93c5fd; outline-offset: 2px; }
+  .nav-section { font-size: .75rem; text-transform: uppercase; letter-spacing: .06em; color: #64748b; padding: 1rem .9rem .35rem; }
+
+  /* ---------- แถบบน ---------- */
+  .app-topbar {
+    height: 62px; position: sticky; top: 0; z-index: 1020;
+    background: var(--app-surface); border-bottom: 1px solid var(--app-border);
+  }
+  .user-btn { background: var(--app-surface-2); border: 1px solid var(--app-border); color: var(--app-text); max-width: 200px; }
+  .app-main { padding: 20px; max-width: 1400px; }
+  @media (max-width: 575px) { .app-main { padding: 14px; } }
+  .page-head { display: flex; flex-wrap: wrap; gap: .5rem; align-items: center; margin-bottom: 1rem; }
+  .page-head h1 { font-size: 1.35rem; font-weight: 700; margin: 0 auto 0 0; display: flex; align-items: center; gap: .5rem; }
+
+  /* ---------- KPI ---------- */
+  .kpi-card {
+    display: flex; flex-direction: column; gap: 2px; padding: 16px; border-radius: var(--radius);
+    background: var(--app-surface); border: 1px solid var(--app-border); color: var(--app-text);
+    transition: transform .15s ease, box-shadow .15s ease;
+  }
+  .kpi-card:hover { transform: translateY(-2px); box-shadow: 0 6px 18px rgba(15, 23, 42, .08); }
+  .kpi-icon { width: 40px; height: 40px; border-radius: 12px; display: inline-flex; align-items: center; justify-content: center; font-size: 1.2rem; margin-bottom: 6px; }
+  .kpi-label { color: var(--app-muted); font-size: .9rem; }
+  .kpi-value { font-size: 1.55rem; font-weight: 700; line-height: 1.2; }
+  .kpi-sub { color: var(--app-muted); font-size: .8rem; }
+  .chart-box { position: relative; height: 270px; }
+
+  /* ---------- ตาราง / ชิป ---------- */
+  .app-table { --bs-table-bg: transparent; color: var(--app-text); }
+  .app-table thead th { font-size: .85rem; color: var(--app-muted); font-weight: 600; white-space: nowrap; border-bottom-color: var(--app-border); }
+  .app-table td { border-color: var(--app-border); }
+  .th-sort { border: 0; background: transparent; color: inherit; font-weight: 600; padding: 0; white-space: nowrap; }
+  .th-sort.active { color: var(--brand); }
+  .chips { display: flex; flex-direction: column; gap: 6px; }
+  .chip-group { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+  .chip-label { font-size: .8rem; color: var(--app-muted); min-width: 58px; }
+  .chip {
+    border: 1px solid var(--app-border); background: var(--app-surface); color: var(--app-text);
+    border-radius: 999px; padding: .3rem .85rem; font-size: .88rem; min-height: 34px;
+  }
+  .chip:hover { border-color: var(--brand); }
+  .chip.active { background: var(--brand); border-color: var(--brand); color: #fff; }
+  .empty-state { text-align: center; padding: 40px 16px; color: var(--app-muted); }
+  .empty-state i { font-size: 2.6rem; display: block; margin-bottom: 8px; opacity: .6; }
+  .skeleton-line { height: 14px; border-radius: 6px; background: linear-gradient(90deg, var(--app-surface-2) 25%, var(--app-border) 50%, var(--app-surface-2) 75%); background-size: 200% 100%; animation: sk 1.2s infinite; margin: 12px 0; }
+  @keyframes sk { 0% { background-position: 200% 0; } 100% { background-position: -200% 0; } }
+  .score { font-weight: 700; font-size: 1.05rem; padding: 0 .4rem; white-space: nowrap; }
+  .thumb-btn {
+    width: 40px; height: 40px; border-radius: 10px; border: 1px solid var(--app-border);
+    background: var(--app-surface-2); color: var(--app-muted); display: inline-flex; align-items: center; justify-content: center;
+  }
+  .list-row { display: flex; gap: 10px; align-items: center; padding: 10px 0; border-bottom: 1px solid var(--app-border); }
+  .list-row:last-child { border-bottom: 0; }
+
+  /* ---------- แผนที่ / รูป / กล้อง ---------- */
+  .map-box { height: 190px; border-top-left-radius: var(--radius); border-top-right-radius: var(--radius); overflow: hidden; background: var(--app-surface-2); }
+  .map-box iframe { width: 100%; height: 100%; border: 0; }
+  .photo-preview { max-width: 100%; max-height: 260px; border-radius: 12px; border: 1px solid var(--app-border); }
+  #camVideo { width: 100%; max-height: 60vh; background: #000; border-radius: 12px; object-fit: cover; }
+  #photoImg { max-width: 100%; max-height: 75vh; border-radius: 10px; }
+  .save-state { font-size: .9rem; display: inline-flex; gap: .4rem; align-items: center; }
+  .score-input { font-size: 2rem; font-weight: 700; text-align: center; height: 64px; }
+
+  /* ---------- โมดัลซ้อน ---------- */
+  #cameraModal, #photoModal, #confirmModal, #errorModal { z-index: 1065; }
+  .modal-backdrop ~ .modal-backdrop { z-index: 1060; }
+  .modal-content { background: var(--app-surface); border-radius: var(--radius); border: 1px solid var(--app-border); }
+  .toast-container { z-index: 1090; }
+
+  /* ---------- พิมพ์ ---------- */
+  #printArea { display: none; }
+  @media print {
+    body > *:not(#printArea) { display: none !important; }
+    #printArea { display: block !important; color: #000; font-family: 'Sarabun', sans-serif; }
+    body { background: #fff !important; }
+    .print-table { width: 100%; border-collapse: collapse; font-size: 12px; }
+    .print-table th, .print-table td { border: 1px solid #999; padding: 4px 6px; text-align: left; }
+    .print-table th { background: #eee; }
+    #printArea h2 { font-size: 18px; margin: 0; }
+    #printArea h3 { font-size: 15px; margin: 4px 0; }
+    .print-meta { font-size: 11px; color: #444; }
+  }
+</style>
+
+</head>
+<body>
+
+  <!-- ===== กำลังโหลด ===== -->
+  <div id="bootView" class="boot">
+    <div class="spinner-border text-primary" role="status" aria-hidden="true"></div>
+    <div>กำลังโหลดระบบ…</div>
+  </div>
+
+  <!-- ===== ตั้งค่าครั้งแรก ===== -->
+  <section id="setupView" class="auth-wrap d-none">
+    <button type="button" class="btn-icon auth-theme theme-toggle" aria-label="สลับโหมดสว่าง/มืด"><i class="bi bi-moon-stars theme-icon"></i></button>
+    <div class="auth-card card">
+      <div class="card-body p-4">
+        <div class="text-center mb-4">
+          <div class="auth-logo"><i class="bi bi-trophy"></i></div>
+          <h1 class="h4 mt-3 mb-1">ตั้งค่าครั้งแรก</h1>
+          <p class="text-muted small mb-0">สร้างบัญชีแอดมินคนแรกของระบบจัดการแข่งขัน</p>
+        </div>
+        <form id="setupForm" novalidate>
+          <div class="mb-3">
+            <label class="form-label" for="suEvent">ชื่อรายการแข่งขัน</label>
+            <input class="form-control" id="suEvent" maxlength="100" placeholder="เช่น กีฬาสีประจำปี 2569">
+            <div class="invalid-feedback"></div>
+          </div>
+          <div class="mb-3">
+            <label class="form-label" for="suName">ชื่อ-นามสกุลแอดมิน</label>
+            <input class="form-control" id="suName" maxlength="100" autocomplete="name">
+            <div class="invalid-feedback"></div>
+          </div>
+          <div class="mb-3">
+            <label class="form-label" for="suUser">ชื่อผู้ใช้ (ภาษาอังกฤษ)</label>
+            <input class="form-control" id="suUser" maxlength="30" autocomplete="username" autocapitalize="off">
+            <div class="invalid-feedback"></div>
+          </div>
+          <div class="mb-3">
+            <label class="form-label" for="suPass">รหัสผ่าน (อย่างน้อย 6 ตัว)</label>
+            <input class="form-control" id="suPass" type="password" maxlength="100" autocomplete="new-password">
+            <div class="invalid-feedback"></div>
+          </div>
+          <div class="mb-3">
+            <label class="form-label" for="suPass2">ยืนยันรหัสผ่าน</label>
+            <input class="form-control" id="suPass2" type="password" maxlength="100" autocomplete="new-password">
+            <div class="invalid-feedback"></div>
+          </div>
+          <div class="mb-4">
+            <label class="form-label" for="suEmail">อีเมลแอดมิน (รับแจ้งเตือนใบสมัครใหม่)</label>
+            <input class="form-control" id="suEmail" type="email" maxlength="120" autocomplete="email">
+            <div class="invalid-feedback"></div>
+          </div>
+          <div class="alert alert-danger d-none" id="setupAlert" role="alert"></div>
+          <button class="btn btn-primary btn-lg w-100" type="submit"><i class="bi bi-check2-circle me-1"></i>สร้างบัญชีและเริ่มใช้งาน</button>
+        </form>
+      </div>
+    </div>
+  </section>
+
+  <!-- ===== เข้าสู่ระบบ ===== -->
+  <section id="loginView" class="auth-wrap d-none">
+    <button type="button" class="btn-icon auth-theme theme-toggle" aria-label="สลับโหมดสว่าง/มืด"><i class="bi bi-moon-stars theme-icon"></i></button>
+    <div class="auth-card card">
+      <div class="card-body p-4">
+        <div class="text-center mb-4">
+          <div class="auth-logo"><i class="bi bi-trophy"></i></div>
+          <h1 class="h4 mt-3 mb-1" id="loginEvent">ระบบจัดการแข่งขันกีฬา</h1>
+          <p class="text-muted small mb-0">เข้าสู่ระบบเพื่อจัดการทีม ตารางแข่ง และผลการแข่งขัน</p>
+        </div>
+        <div class="alert alert-info small d-none" id="previewNote"><i class="bi bi-info-circle me-1"></i>นี่คือหน้าพรีวิว ปุ่มที่ต้องเชื่อมเซิร์ฟเวอร์จะยังใช้ไม่ได้ เปิดจากลิงก์แอปจริงเพื่อใช้งาน</div>
+        <form id="loginForm" novalidate>
+          <div class="mb-3">
+            <label class="form-label" for="liUser">ชื่อผู้ใช้</label>
+            <input class="form-control" id="liUser" maxlength="30" autocomplete="username" autocapitalize="off">
+            <div class="invalid-feedback"></div>
+          </div>
+          <div class="mb-3">
+            <label class="form-label" for="liPass">รหัสผ่าน</label>
+            <input class="form-control" id="liPass" type="password" maxlength="100" autocomplete="current-password">
+            <div class="invalid-feedback"></div>
+          </div>
+          <div class="form-check mb-3">
+            <input class="form-check-input" type="checkbox" id="liRemember">
+            <label class="form-check-label" for="liRemember">จำการเข้าสู่ระบบ (30 วัน)</label>
+          </div>
+          <div class="alert alert-danger d-none" id="loginAlert" role="alert"></div>
+          <button class="btn btn-primary btn-lg w-100" type="submit"><i class="bi bi-box-arrow-in-right me-1"></i>เข้าสู่ระบบ</button>
+        </form>
+      </div>
+    </div>
+  </section>
+
+  <!-- ===== แอปหลัก ===== -->
+  <div id="appView" class="d-none">
+    <aside class="offcanvas-lg offcanvas-start" tabindex="-1" id="sidebar" aria-labelledby="sidebarTitle">
+      <div class="offcanvas-header d-lg-none">
+        <span class="fw-bold text-white">เมนู</span>
+        <button type="button" class="btn-close btn-close-white" data-bs-dismiss="offcanvas" data-bs-target="#sidebar" aria-label="ปิดเมนู"></button>
+      </div>
+      <div class="d-flex flex-column w-100">
+        <div class="sidebar-brand">
+          <div class="logo"><i class="bi bi-trophy-fill"></i></div>
+          <div class="name" id="sidebarTitle">ระบบจัดการแข่งขัน</div>
+        </div>
+        <nav class="nav flex-column app-nav" aria-label="เมนูหลัก">
+          <button type="button" class="nav-link" data-view="dashboard"><i class="bi bi-speedometer2"></i><span>แดชบอร์ด</span></button>
+          <button type="button" class="nav-link" data-view="teams"><i class="bi bi-people"></i><span>ทีม</span></button>
+          <button type="button" class="nav-link" data-view="athletes"><i class="bi bi-person-badge"></i><span>นักกีฬา</span></button>
+          <button type="button" class="nav-link" data-view="matches"><i class="bi bi-calendar-event"></i><span>ตารางแข่ง</span></button>
+          <button type="button" class="nav-link" data-view="standings"><i class="bi bi-bar-chart-steps"></i><span>ตารางคะแนน</span></button>
+          <button type="button" class="nav-link" data-view="venues"><i class="bi bi-geo-alt"></i><span>สนามแข่ง</span></button>
+          <div class="nav-section admin-only">ผู้ดูแล</div>
+          <button type="button" class="nav-link admin-only" data-view="certificates"><i class="bi bi-award"></i><span>เกียรติบัตร</span></button>
+          <button type="button" class="nav-link admin-only" data-view="users"><i class="bi bi-person-gear"></i><span>ผู้ใช้และสิทธิ์</span></button>
+          <button type="button" class="nav-link admin-only" data-view="settings"><i class="bi bi-gear"></i><span>ตั้งค่า</span></button>
+        </nav>
+      </div>
+    </aside>
+
+    <div class="app-main-wrap">
+      <header class="app-topbar d-flex align-items-center gap-2 px-3">
+        <button class="btn-icon d-lg-none" type="button" data-bs-toggle="offcanvas" data-bs-target="#sidebar" aria-controls="sidebar" aria-label="เปิดเมนู"><i class="bi bi-list fs-4"></i></button>
+        <div class="fw-semibold text-truncate" id="topTitle">ระบบจัดการแข่งขันกีฬา</div>
+        <div class="ms-auto d-flex align-items-center gap-2">
+          <button class="btn-icon theme-toggle" type="button" aria-label="สลับโหมดสว่าง/มืด"><i class="bi bi-moon-stars theme-icon"></i></button>
+          <div class="dropdown">
+            <button class="btn btn-sm dropdown-toggle user-btn text-truncate" type="button" data-bs-toggle="dropdown" aria-expanded="false">
+              <i class="bi bi-person-circle me-1"></i><span id="userName"></span>
+            </button>
+            <ul class="dropdown-menu dropdown-menu-end">
+              <li><span class="dropdown-item-text small text-muted" id="userRole"></span></li>
+              <li><button class="dropdown-item" type="button" id="changePwBtn"><i class="bi bi-key me-2"></i>เปลี่ยนรหัสผ่าน</button></li>
+              <li><hr class="dropdown-divider"></li>
+              <li><button class="dropdown-item text-danger" type="button" id="logoutBtn"><i class="bi bi-box-arrow-right me-2"></i>ออกจากระบบ</button></li>
+            </ul>
+          </div>
+        </div>
+      </header>
+
+      <main class="app-main">
+
+        <!-- แดชบอร์ด -->
+        <section class="view" id="view-dashboard">
+          <div class="page-head">
+            <h1><i class="bi bi-speedometer2 text-primary"></i>แดชบอร์ด</h1>
+            <button class="btn btn-outline-secondary" type="button" data-reload="dashboard"><i class="bi bi-arrow-clockwise me-1"></i>รีเฟรช</button>
+          </div>
+          <div class="row g-3 mb-3" id="kpiRow"></div>
+          <div class="row g-3">
+            <div class="col-lg-7">
+              <div class="card h-100"><div class="card-body">
+                <h2 class="h6 fw-bold mb-3"><i class="bi bi-bar-chart me-1"></i>จำนวนแมตช์รายวัน (7 วันก่อน – 7 วันข้างหน้า)</h2>
+                <div class="chart-box"><canvas id="chartDays" aria-label="กราฟจำนวนแมตช์รายวัน" role="img"></canvas></div>
+              </div></div>
+            </div>
+            <div class="col-lg-5">
+              <div class="card h-100"><div class="card-body">
+                <h2 class="h6 fw-bold mb-3"><i class="bi bi-pie-chart me-1"></i>สัดส่วนทีมตามชนิดกีฬา</h2>
+                <div class="chart-box">
+                  <canvas id="chartSport" aria-label="กราฟสัดส่วนทีมตามชนิดกีฬา" role="img"></canvas>
+                  <div id="sportEmpty" class="empty-state d-none"><i class="bi bi-pie-chart"></i>ยังไม่มีทีม</div>
+                </div>
+              </div></div>
+            </div>
+            <div class="col-lg-7">
+              <div class="card h-100"><div class="card-body">
+                <h2 class="h6 fw-bold mb-2"><i class="bi bi-calendar-check me-1"></i>แมตช์วันนี้</h2>
+                <div id="todayList"></div>
+              </div></div>
+            </div>
+            <div class="col-lg-5">
+              <div class="card h-100"><div class="card-body">
+                <h2 class="h6 fw-bold mb-2"><i class="bi bi-hourglass-split me-1"></i>ทีมรออนุมัติล่าสุด</h2>
+                <div id="pendingList"></div>
+              </div></div>
+            </div>
+          </div>
+        </section>
+
+        <!-- ทีม -->
+        <section class="view d-none" id="view-teams">
+          <div class="page-head">
+            <h1><i class="bi bi-people text-primary"></i>ทีม</h1>
+            <button class="btn btn-outline-secondary" type="button" data-export="teams"><i class="bi bi-filetype-csv me-1"></i>CSV</button>
+            <button class="btn btn-outline-secondary" type="button" data-print="teams"><i class="bi bi-printer me-1"></i>พิมพ์</button>
+            <button class="btn btn-primary admin-only" type="button" id="addTeamBtn"><i class="bi bi-plus-lg me-1"></i>เพิ่มทีม</button>
+          </div>
+          <div class="card"><div class="card-body">
+            <div class="input-group mb-2">
+              <span class="input-group-text"><i class="bi bi-search"></i></span>
+              <input class="form-control" type="search" data-search="teams" placeholder="ค้นหาชื่อทีม ผู้ติดต่อ เบอร์โทร อีเมล" aria-label="ค้นหาทีม">
+            </div>
+            <div class="chips mb-3" data-chips="teams"></div>
+            <div data-table="teams"></div>
+            <div data-pager="teams"></div>
+          </div></div>
+        </section>
+
+        <!-- นักกีฬา -->
+        <section class="view d-none" id="view-athletes">
+          <div class="page-head">
+            <h1><i class="bi bi-person-badge text-primary"></i>นักกีฬา</h1>
+            <button class="btn btn-outline-secondary" type="button" data-export="athletes"><i class="bi bi-filetype-csv me-1"></i>CSV</button>
+            <button class="btn btn-outline-secondary" type="button" data-print="athletes"><i class="bi bi-printer me-1"></i>พิมพ์</button>
+            <button class="btn btn-primary admin-only" type="button" id="addAthleteBtn"><i class="bi bi-plus-lg me-1"></i>เพิ่มนักกีฬา</button>
+          </div>
+          <div class="card"><div class="card-body">
+            <div class="row g-2 mb-2">
+              <div class="col-md-7">
+                <div class="input-group">
+                  <span class="input-group-text"><i class="bi bi-search"></i></span>
+                  <input class="form-control" type="search" data-search="athletes" placeholder="ค้นหาชื่อ ทีม เบอร์โทร" aria-label="ค้นหานักกีฬา">
+                </div>
+              </div>
+              <div class="col-md-5">
+                <select class="form-select" id="athTeamFilter" data-filter-select="athletes" data-key="teamId" aria-label="กรองตามทีม"></select>
+              </div>
+            </div>
+            <div class="chips mb-3" data-chips="athletes"></div>
+            <div data-table="athletes"></div>
+            <div data-pager="athletes"></div>
+          </div></div>
+        </section>
+
+        <!-- ตารางแข่ง -->
+        <section class="view d-none" id="view-matches">
+          <div class="page-head">
+            <h1><i class="bi bi-calendar-event text-primary"></i>ตารางแข่ง</h1>
+            <button class="btn btn-outline-secondary" type="button" data-export="matches"><i class="bi bi-filetype-csv me-1"></i>CSV</button>
+            <button class="btn btn-outline-secondary" type="button" data-print="matches"><i class="bi bi-printer me-1"></i>พิมพ์</button>
+            <button class="btn btn-primary admin-only" type="button" id="addMatchBtn"><i class="bi bi-plus-lg me-1"></i>เพิ่มแมตช์</button>
+          </div>
+          <div class="card"><div class="card-body">
+            <div class="input-group mb-2">
+              <span class="input-group-text"><i class="bi bi-search"></i></span>
+              <input class="form-control" type="search" data-search="matches" placeholder="ค้นหาทีม สนาม กรรมการ" aria-label="ค้นหาแมตช์">
+            </div>
+            <div class="chips mb-3" data-chips="matches"></div>
+            <div data-table="matches"></div>
+            <div data-pager="matches"></div>
+          </div></div>
+        </section>
+
+        <!-- ตารางคะแนน -->
+        <section class="view d-none" id="view-standings">
+          <div class="page-head">
+            <h1><i class="bi bi-bar-chart-steps text-primary"></i>ตารางคะแนน</h1>
+            <button class="btn btn-outline-secondary" type="button" id="standPrint"><i class="bi bi-printer me-1"></i>พิมพ์</button>
+          </div>
+          <div class="card"><div class="card-body">
+            <div class="row g-2 align-items-end mb-3">
+              <div class="col-md-5">
+                <label class="form-label" for="standSport">ชนิดกีฬา</label>
+                <select class="form-select" id="standSport"></select>
+              </div>
+              <div class="col-md-7 small text-muted">คิดคะแนน ชนะ 3 · เสมอ 1 · แพ้ 0 จากแมตช์ที่ "จบแล้ว" ของทีมที่อนุมัติ เรียงตามคะแนน ผลต่างประตู และประตูได้</div>
+            </div>
+            <div id="standTable"></div>
+          </div></div>
+        </section>
+
+        <!-- สนาม -->
+        <section class="view d-none" id="view-venues">
+          <div class="page-head">
+            <h1><i class="bi bi-geo-alt text-primary"></i>สนามแข่ง</h1>
+            <button class="btn btn-primary admin-only" type="button" id="addVenueBtn"><i class="bi bi-plus-lg me-1"></i>เพิ่มสนาม</button>
+          </div>
+          <div class="row g-3" id="venueGrid"></div>
+        </section>
+
+        <!-- เกียรติบัตร -->
+        <section class="view d-none" id="view-certificates">
+          <div class="page-head">
+            <h1><i class="bi bi-award text-primary"></i>เกียรติบัตร</h1>
+            <button class="btn btn-outline-secondary" type="button" data-export="certificates"><i class="bi bi-filetype-csv me-1"></i>CSV</button>
+          </div>
+          <div class="row g-3">
+            <div class="col-lg-5">
+              <div class="card"><div class="card-body">
+                <h2 class="h6 fw-bold mb-3"><i class="bi bi-file-earmark-pdf me-1"></i>ออกเกียรติบัตร (PDF)</h2>
+                <form id="certForm" novalidate>
+                  <div class="mb-3">
+                    <label class="form-label" for="cTeam">ทีม</label>
+                    <select class="form-select" id="cTeam"></select>
+                    <div class="invalid-feedback"></div>
+                  </div>
+                  <div class="mb-3">
+                    <span class="form-label d-block">ออกให้</span>
+                    <div class="form-check form-check-inline">
+                      <input class="form-check-input" type="radio" name="cMode" id="cModeOne" value="one" checked>
+                      <label class="form-check-label" for="cModeOne">ระบุชื่อ 1 คน</label>
+                    </div>
+                    <div class="form-check form-check-inline">
+                      <input class="form-check-input" type="radio" name="cMode" id="cModeTeam" value="team">
+                      <label class="form-check-label" for="cModeTeam">นักกีฬาทุกคนในทีม</label>
+                    </div>
+                  </div>
+                  <div class="mb-3" id="cRecipientWrap">
+                    <label class="form-label" for="cRecipient">ชื่อผู้รับ</label>
+                    <input class="form-control" id="cRecipient" maxlength="100" list="cAthleteList" placeholder="พิมพ์หรือเลือกจากรายชื่อนักกีฬา">
+                    <datalist id="cAthleteList"></datalist>
+                    <div class="invalid-feedback"></div>
+                  </div>
+                  <div class="mb-3">
+                    <label class="form-label" for="cAward">รางวัล</label>
+                    <input class="form-control" id="cAward" maxlength="150" list="cAwardList" placeholder="เช่น รางวัลชนะเลิศ">
+                    <datalist id="cAwardList">
+                      <option value="รางวัลชนะเลิศ"></option>
+                      <option value="รางวัลรองชนะเลิศอันดับ 1"></option>
+                      <option value="รางวัลรองชนะเลิศอันดับ 2"></option>
+                      <option value="นักกีฬายอดเยี่ยม"></option>
+                      <option value="ผู้เข้าร่วมการแข่งขัน"></option>
+                    </datalist>
+                    <div class="invalid-feedback"></div>
+                  </div>
+                  <div class="form-check mb-3">
+                    <input class="form-check-input" type="checkbox" id="cEmail">
+                    <label class="form-check-label" for="cEmail">ส่ง PDF ไปที่อีเมลของทีมด้วย</label>
+                  </div>
+                  <button class="btn btn-primary btn-lg w-100" type="submit"><i class="bi bi-magic me-1"></i>สร้างเกียรติบัตร</button>
+                  <p class="small text-muted mt-2 mb-0">แก้หน้าตาเกียรติบัตรได้ที่ "ต้นแบบเกียรติบัตร (Google Doc)" ในหน้าตั้งค่า (ระบบสร้างให้อัตโนมัติเมื่อออกใบแรก)</p>
+                </form>
+              </div></div>
+            </div>
+            <div class="col-lg-7">
+              <div class="card"><div class="card-body">
+                <div class="input-group mb-3">
+                  <span class="input-group-text"><i class="bi bi-search"></i></span>
+                  <input class="form-control" type="search" data-search="certificates" placeholder="ค้นหาชื่อผู้รับ ทีม รางวัล" aria-label="ค้นหาเกียรติบัตร">
+                </div>
+                <div data-table="certificates"></div>
+                <div data-pager="certificates"></div>
+              </div></div>
+            </div>
+          </div>
+        </section>
+
+        <!-- ผู้ใช้ -->
+        <section class="view d-none" id="view-users">
+          <div class="page-head">
+            <h1><i class="bi bi-person-gear text-primary"></i>ผู้ใช้และสิทธิ์</h1>
+            <button class="btn btn-primary" type="button" id="addUserBtn"><i class="bi bi-person-plus me-1"></i>เพิ่มผู้ใช้</button>
+          </div>
+          <div class="card"><div class="card-body">
+            <p class="small text-muted"><b>แอดมิน</b> จัดการได้ทุกอย่าง · <b>กรรมการ</b> ดูข้อมูล บันทึกผลแข่ง และถ่ายรูปได้เฉพาะแมตช์ที่ได้รับมอบหมาย (หรือแมตช์ที่ยังไม่ระบุกรรมการ)</p>
+            <div id="userTable"></div>
+          </div></div>
+        </section>
+
+        <!-- ตั้งค่า -->
+        <section class="view d-none" id="view-settings">
+          <div class="page-head">
+            <h1><i class="bi bi-gear text-primary"></i>ตั้งค่า</h1>
+          </div>
+          <div class="row g-3">
+            <div class="col-lg-6">
+              <div class="card"><div class="card-body">
+                <h2 class="h6 fw-bold mb-3">ข้อมูลการแข่งขัน</h2>
+                <form id="settingsForm" novalidate>
+                  <div class="mb-3">
+                    <label class="form-label" for="stEvent">ชื่อรายการแข่งขัน</label>
+                    <input class="form-control" id="stEvent" maxlength="100">
+                    <div class="invalid-feedback"></div>
+                  </div>
+                  <div class="mb-3">
+                    <label class="form-label" for="stSports">ชนิดกีฬา (บรรทัดละ 1 ชนิด)</label>
+                    <textarea class="form-control" id="stSports" rows="6"></textarea>
+                    <div class="invalid-feedback"></div>
+                  </div>
+                  <div class="mb-3">
+                    <label class="form-label" for="stFee">ค่าสมัครต่อทีม (บาท)</label>
+                    <input class="form-control" id="stFee" type="number" min="0" step="1" inputmode="numeric">
+                    <div class="invalid-feedback"></div>
+                  </div>
+                  <div class="mb-4">
+                    <label class="form-label" for="stEmail">อีเมลแอดมิน (รับแจ้งเตือน)</label>
+                    <input class="form-control" id="stEmail" type="email" maxlength="120">
+                    <div class="invalid-feedback"></div>
+                  </div>
+                  <button class="btn btn-primary btn-lg w-100" type="submit"><i class="bi bi-save me-1"></i>บันทึกการตั้งค่า</button>
+                </form>
+              </div></div>
+            </div>
+            <div class="col-lg-6">
+              <div class="card mb-3"><div class="card-body">
+                <h2 class="h6 fw-bold mb-2"><i class="bi bi-lightning-charge me-1"></i>รับสมัครผ่าน Google Form อัตโนมัติ</h2>
+                <p class="mb-2" id="autoStatus">กำลังตรวจสอบ…</p>
+                <div class="d-flex flex-wrap gap-2">
+                  <button class="btn btn-success" type="button" id="autoEnableBtn"><i class="bi bi-play-circle me-1"></i>เปิดการรับสมัครอัตโนมัติ</button>
+                  <button class="btn btn-outline-danger" type="button" id="autoDisableBtn"><i class="bi bi-stop-circle me-1"></i>ปิด</button>
+                </div>
+                <p class="small text-muted mt-3 mb-0">โควตาอีเมลที่ยังส่งได้วันนี้: <b id="mailQuota">-</b></p>
+              </div></div>
+              <div class="card"><div class="card-body">
+                <h2 class="h6 fw-bold mb-2"><i class="bi bi-link-45deg me-1"></i>ลิงก์สำคัญ</h2>
+                <div id="stLinks" class="d-grid gap-2"></div>
+              </div></div>
+            </div>
+          </div>
+        </section>
+      </main>
+    </div>
+  </div>
+
+  <!-- ===== โมดัล: ทีม ===== -->
+  <div class="modal fade" id="teamModal" tabindex="-1" aria-labelledby="teamModalTitle" aria-hidden="true">
+    <div class="modal-dialog modal-dialog-scrollable">
+      <form class="modal-content" id="teamForm" novalidate role="dialog" aria-modal="true">
+        <div class="modal-header">
+          <h2 class="modal-title h5" id="teamModalTitle">เพิ่มทีม</h2>
+          <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="ปิด"></button>
+        </div>
+        <div class="modal-body">
+          <input type="hidden" id="tId">
+          <div class="mb-3"><label class="form-label" for="tName">ชื่อทีม</label><input class="form-control" id="tName" maxlength="100"><div class="invalid-feedback"></div></div>
+          <div class="mb-3"><label class="form-label" for="tSport">ชนิดกีฬา</label><select class="form-select" id="tSport"></select><div class="invalid-feedback"></div></div>
+          <div class="mb-3"><label class="form-label" for="tContact">ชื่อผู้ติดต่อ</label><input class="form-control" id="tContact" maxlength="100"><div class="invalid-feedback"></div></div>
+          <div class="mb-3"><label class="form-label" for="tPhone">เบอร์โทร</label><input class="form-control" id="tPhone" inputmode="tel" maxlength="12" placeholder="0812345678"><div class="invalid-feedback"></div></div>
+          <div class="mb-3"><label class="form-label" for="tEmail">อีเมล (ใช้แจ้งผลอนุมัติ)</label><input class="form-control" id="tEmail" type="email" maxlength="120"><div class="invalid-feedback"></div></div>
+          <div class="mb-3"><label class="form-label" for="tFee">ค่าสมัคร (บาท)</label><input class="form-control" id="tFee" type="number" min="0" step="1" inputmode="numeric"><div class="invalid-feedback"></div></div>
+          <div class="mb-3"><label class="form-label" for="tPay">การชำระเงิน</label><select class="form-select" id="tPay"><option value="ค้างชำระ">ค้างชำระ</option><option value="ชำระแล้ว">ชำระแล้ว</option></select></div>
+          <div class="mb-1"><label class="form-label" for="tNote">หมายเหตุ</label><textarea class="form-control" id="tNote" rows="2" maxlength="500"></textarea><div class="invalid-feedback"></div></div>
+        </div>
+        <div class="modal-footer">
+          <button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">ยกเลิก</button>
+          <button type="submit" class="btn btn-primary px-4"><i class="bi bi-save me-1"></i>บันทึก</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- ===== โมดัล: นักกีฬา ===== -->
+  <div class="modal fade" id="athleteModal" tabindex="-1" aria-labelledby="athleteModalTitle" aria-hidden="true">
+    <div class="modal-dialog modal-dialog-scrollable">
+      <form class="modal-content" id="athleteForm" novalidate role="dialog" aria-modal="true">
+        <div class="modal-header">
+          <h2 class="modal-title h5" id="athleteModalTitle">เพิ่มนักกีฬา</h2>
+          <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="ปิด"></button>
+        </div>
+        <div class="modal-body">
+          <input type="hidden" id="aId">
+          <div class="mb-3"><label class="form-label" for="aTeam">ทีม</label><select class="form-select" id="aTeam"></select><div class="invalid-feedback"></div></div>
+          <div class="mb-3"><label class="form-label" for="aName">ชื่อ-นามสกุล</label><input class="form-control" id="aName" maxlength="100"><div class="invalid-feedback"></div></div>
+          <div class="mb-3"><label class="form-label" for="aNid">เลขบัตรประชาชน (13 หลัก ไม่บังคับ)</label><input class="form-control" id="aNid" inputmode="numeric" maxlength="17"><div class="invalid-feedback"></div></div>
+          <div class="mb-3"><label class="form-label" for="aPhone">เบอร์โทร (ไม่บังคับ)</label><input class="form-control" id="aPhone" inputmode="tel" maxlength="12"><div class="invalid-feedback"></div></div>
+          <div class="mb-3"><label class="form-label" for="aBirth">วันเกิด (ไม่บังคับ)</label><input class="form-control" id="aBirth" type="date"><div class="invalid-feedback"></div></div>
+          <div class="mb-1">
+            <span class="form-label d-block">รูปนักกีฬา</span>
+            <img id="aPhotoPreview" class="photo-preview d-none mb-2" alt="รูปนักกีฬา">
+            <div class="small text-muted mb-2" id="aPhotoHint">ยังไม่มีรูป</div>
+            <button type="button" class="btn btn-outline-primary" id="aPhotoBtn"><i class="bi bi-camera me-1"></i>ถ่ายรูป / เลือกรูป</button>
+          </div>
+        </div>
+        <div class="modal-footer">
+          <button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">ยกเลิก</button>
+          <button type="submit" class="btn btn-primary px-4"><i class="bi bi-save me-1"></i>บันทึก</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- ===== โมดัล: แมตช์ ===== -->
+  <div class="modal fade" id="matchModal" tabindex="-1" aria-labelledby="matchModalTitle" aria-hidden="true">
+    <div class="modal-dialog modal-dialog-scrollable">
+      <form class="modal-content" id="matchForm" novalidate role="dialog" aria-modal="true">
+        <div class="modal-header">
+          <h2 class="modal-title h5" id="matchModalTitle">เพิ่มแมตช์</h2>
+          <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="ปิด"></button>
+        </div>
+        <div class="modal-body">
+          <input type="hidden" id="mId">
+          <div class="mb-3"><label class="form-label" for="mDate">วันที่แข่ง</label><input class="form-control" id="mDate" type="date"><div class="invalid-feedback"></div></div>
+          <div class="mb-3"><label class="form-label" for="mTime">เวลา</label><input class="form-control" id="mTime" type="time"><div class="invalid-feedback"></div></div>
+          <div class="mb-3"><label class="form-label" for="mSport">ชนิดกีฬา</label><select class="form-select" id="mSport"></select><div class="invalid-feedback"></div></div>
+          <div class="mb-3"><label class="form-label" for="mTeamA">ทีม A</label><select class="form-select" id="mTeamA"></select><div class="invalid-feedback"></div></div>
+          <div class="mb-3"><label class="form-label" for="mTeamB">ทีม B</label><select class="form-select" id="mTeamB"></select><div class="invalid-feedback"></div></div>
+          <div class="mb-3"><label class="form-label" for="mVenue">สนาม</label><select class="form-select" id="mVenue"></select><div class="invalid-feedback"></div></div>
+          <div class="mb-1"><label class="form-label" for="mRef">กรรมการ</label><select class="form-select" id="mRef"></select></div>
+        </div>
+        <div class="modal-footer">
+          <button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">ยกเลิก</button>
+          <button type="submit" class="btn btn-primary px-4"><i class="bi bi-save me-1"></i>บันทึก</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- ===== โมดัล: บันทึกผล (autosave) ===== -->
+  <div class="modal fade" id="resultModal" tabindex="-1" aria-labelledby="rTitle" aria-hidden="true">
+    <div class="modal-dialog modal-dialog-scrollable">
+      <div class="modal-content" role="dialog" aria-modal="true">
+        <div class="modal-header">
+          <div>
+            <h2 class="modal-title h5" id="rTitle">บันทึกผลการแข่งขัน</h2>
+            <div class="small text-muted" id="rMeta"></div>
+          </div>
+          <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="ปิด"></button>
+        </div>
+        <div class="modal-body">
+          <div class="row g-2 align-items-end mb-3">
+            <div class="col-5 text-center">
+              <label class="form-label text-truncate d-block" for="rScoreA" id="rTeamA">ทีม A</label>
+              <input class="form-control score-input" id="rScoreA" inputmode="numeric" maxlength="3" autocomplete="off">
+            </div>
+            <div class="col-2 text-center fs-3 fw-bold pb-2">:</div>
+            <div class="col-5 text-center">
+              <label class="form-label text-truncate d-block" for="rScoreB" id="rTeamB">ทีม B</label>
+              <input class="form-control score-input" id="rScoreB" inputmode="numeric" maxlength="3" autocomplete="off">
+            </div>
+          </div>
+          <div class="mb-3">
+            <label class="form-label" for="rStatus">สถานะแมตช์</label>
+            <select class="form-select" id="rStatus">
+              <option value="กำหนดการ">กำหนดการ</option>
+              <option value="กำลังแข่ง">กำลังแข่ง</option>
+              <option value="จบแล้ว">จบแล้ว</option>
+            </select>
+          </div>
+          <div class="mb-3">
+            <label class="form-label" for="rNote">บันทึกการแข่งขัน</label>
+            <textarea class="form-control" id="rNote" rows="3" maxlength="1000" placeholder="เช่น ผู้ทำประตู ใบเหลือง/แดง เหตุการณ์สำคัญ"></textarea>
+          </div>
+          <div class="save-state text-muted mb-3" id="rSaveState" aria-live="polite"></div>
+          <div class="border-top pt-3">
+            <span class="form-label d-block">รูปผลการแข่ง / บรรยากาศ</span>
+            <img id="rPhotoPreview" class="photo-preview d-none mb-2" alt="รูปการแข่งขัน">
+            <div class="small text-muted mb-2" id="rPhotoEmpty">ยังไม่มีรูป</div>
+            <button type="button" class="btn btn-outline-primary" id="rPhotoBtn"><i class="bi bi-camera me-1"></i>ถ่ายรูป / เลือกรูป</button>
+          </div>
+        </div>
+        <div class="modal-footer">
+          <button type="button" class="btn btn-primary px-4" data-bs-dismiss="modal">เสร็จสิ้น</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ===== โมดัล: สนาม ===== -->
+  <div class="modal fade" id="venueModal" tabindex="-1" aria-labelledby="venueModalTitle" aria-hidden="true">
+    <div class="modal-dialog modal-dialog-scrollable">
+      <form class="modal-content" id="venueForm" novalidate role="dialog" aria-modal="true">
+        <div class="modal-header">
+          <h2 class="modal-title h5" id="venueModalTitle">เพิ่มสนาม</h2>
+          <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="ปิด"></button>
+        </div>
+        <div class="modal-body">
+          <input type="hidden" id="vId">
+          <div class="mb-3"><label class="form-label" for="vName">ชื่อสนาม</label><input class="form-control" id="vName" maxlength="100"><div class="invalid-feedback"></div></div>
+          <div class="mb-3"><label class="form-label" for="vAddress">ที่อยู่ / ชื่อสถานที่บน Google Maps</label><textarea class="form-control" id="vAddress" rows="2" maxlength="300"></textarea><div class="invalid-feedback"></div></div>
+          <div class="mb-3"><label class="form-label" for="vNote">หมายเหตุ</label><input class="form-control" id="vNote" maxlength="300"></div>
+          <button type="button" class="btn btn-outline-secondary btn-sm mb-2" id="vPreviewBtn"><i class="bi bi-map me-1"></i>ดูตำแหน่งบนแผนที่</button>
+          <div class="map-box rounded d-none" id="vMapBox"></div>
+        </div>
+        <div class="modal-footer">
+          <button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">ยกเลิก</button>
+          <button type="submit" class="btn btn-primary px-4"><i class="bi bi-save me-1"></i>บันทึก</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- ===== โมดัล: ผู้ใช้ ===== -->
+  <div class="modal fade" id="userModal" tabindex="-1" aria-labelledby="userModalTitle" aria-hidden="true">
+    <div class="modal-dialog">
+      <form class="modal-content" id="userForm" novalidate role="dialog" aria-modal="true">
+        <div class="modal-header">
+          <h2 class="modal-title h5" id="userModalTitle">เพิ่มผู้ใช้</h2>
+          <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="ปิด"></button>
+        </div>
+        <div class="modal-body">
+          <input type="hidden" id="uId">
+          <div class="mb-3"><label class="form-label" for="uUsername">ชื่อผู้ใช้ (ภาษาอังกฤษ)</label><input class="form-control" id="uUsername" maxlength="30" autocapitalize="off" autocomplete="off"><div class="invalid-feedback"></div></div>
+          <div class="mb-3"><label class="form-label" for="uName">ชื่อ-นามสกุล</label><input class="form-control" id="uName" maxlength="100"><div class="invalid-feedback"></div></div>
+          <div class="mb-3"><label class="form-label" for="uRole">สิทธิ์</label><select class="form-select" id="uRole"><option value="referee">กรรมการ</option><option value="admin">แอดมิน</option></select></div>
+          <div class="form-check form-switch mb-3"><input class="form-check-input" type="checkbox" role="switch" id="uActive" checked><label class="form-check-label" for="uActive">เปิดใช้งานบัญชี</label></div>
+          <div class="mb-1"><label class="form-label" for="uPassword" id="uPasswordLabel">รหัสผ่าน</label><input class="form-control" id="uPassword" type="password" maxlength="100" autocomplete="new-password"><div class="form-text" id="uPasswordHint"></div><div class="invalid-feedback"></div></div>
+        </div>
+        <div class="modal-footer">
+          <button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">ยกเลิก</button>
+          <button type="submit" class="btn btn-primary px-4"><i class="bi bi-save me-1"></i>บันทึก</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- ===== โมดัล: เปลี่ยนรหัสผ่าน ===== -->
+  <div class="modal fade" id="pwModal" tabindex="-1" aria-labelledby="pwModalTitle" aria-hidden="true">
+    <div class="modal-dialog">
+      <form class="modal-content" id="pwForm" novalidate role="dialog" aria-modal="true">
+        <div class="modal-header">
+          <h2 class="modal-title h5" id="pwModalTitle">เปลี่ยนรหัสผ่าน</h2>
+          <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="ปิด"></button>
+        </div>
+        <div class="modal-body">
+          <div class="mb-3"><label class="form-label" for="pwOld">รหัสผ่านเดิม</label><input class="form-control" id="pwOld" type="password" autocomplete="current-password"><div class="invalid-feedback"></div></div>
+          <div class="mb-3"><label class="form-label" for="pwNew">รหัสผ่านใหม่ (อย่างน้อย 6 ตัว)</label><input class="form-control" id="pwNew" type="password" autocomplete="new-password"><div class="invalid-feedback"></div></div>
+          <div class="mb-1"><label class="form-label" for="pwNew2">ยืนยันรหัสผ่านใหม่</label><input class="form-control" id="pwNew2" type="password" autocomplete="new-password"><div class="invalid-feedback"></div></div>
+        </div>
+        <div class="modal-footer">
+          <button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">ยกเลิก</button>
+          <button type="submit" class="btn btn-primary px-4">เปลี่ยนรหัสผ่าน</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- ===== โมดัล: กล้อง ===== -->
+  <div class="modal fade" id="cameraModal" tabindex="-1" aria-labelledby="cameraTitle" aria-hidden="true">
+    <div class="modal-dialog modal-dialog-centered">
+      <div class="modal-content" role="dialog" aria-modal="true">
+        <div class="modal-header">
+          <h2 class="modal-title h5" id="cameraTitle">ถ่ายรูป</h2>
+          <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="ปิด"></button>
+        </div>
+        <div class="modal-body">
+          <div class="alert alert-warning d-none d-flex flex-wrap align-items-center gap-2" id="camInApp">
+            <span class="me-auto small">เปิดผ่านแอป LINE/Facebook อาจใช้กล้องสดไม่ได้</span>
+            <button type="button" class="btn btn-sm btn-warning" id="camOpenExternal"><i class="bi bi-box-arrow-up-right me-1"></i>เปิดในเบราว์เซอร์</button>
+          </div>
+          <div id="camLiveWrap" class="d-none mb-3 text-center">
+            <video id="camVideo" playsinline autoplay muted></video>
+            <button type="button" class="btn btn-primary btn-lg w-100 mt-2" id="camCaptureBtn"><i class="bi bi-camera-fill me-1"></i>ถ่ายภาพ</button>
+          </div>
+          <div class="alert alert-secondary small d-none" id="camMsg"></div>
+          <label class="btn btn-outline-primary btn-lg w-100 mb-0" for="camFile"><i class="bi bi-image me-1"></i>ถ่าย / เลือกรูปจากเครื่อง</label>
+          <input type="file" id="camFile" accept="image/*" capture="environment" class="d-none">
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ===== โมดัล: ดูรูป ===== -->
+  <div class="modal fade" id="photoModal" tabindex="-1" aria-labelledby="photoTitle" aria-hidden="true">
+    <div class="modal-dialog modal-lg modal-dialog-centered">
+      <div class="modal-content" role="dialog" aria-modal="true">
+        <div class="modal-header">
+          <h2 class="modal-title h5" id="photoTitle">รูป</h2>
+          <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="ปิด"></button>
+        </div>
+        <div class="modal-body text-center">
+          <div id="photoLoading" class="py-5"><div class="spinner-border text-primary" role="status"></div><div class="mt-2 text-muted">กำลังโหลดรูป…</div></div>
+          <img id="photoImg" class="d-none" alt="">
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ===== โมดัล: ยืนยัน / ผิดพลาด ===== -->
+  <div class="modal fade" id="confirmModal" tabindex="-1" aria-labelledby="confirmTitle" aria-hidden="true">
+    <div class="modal-dialog modal-dialog-centered">
+      <div class="modal-content" role="dialog" aria-modal="true">
+        <div class="modal-header">
+          <h2 class="modal-title h5" id="confirmTitle">ยืนยัน</h2>
+          <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="ปิด"></button>
+        </div>
+        <div class="modal-body"><p class="mb-0" id="confirmMsg"></p></div>
+        <div class="modal-footer">
+          <button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">ยกเลิก</button>
+          <button type="button" class="btn btn-primary" id="confirmOk">ยืนยัน</button>
+        </div>
+      </div>
+    </div>
+  </div>
+  <div class="modal fade" id="errorModal" tabindex="-1" aria-labelledby="errorTitle" aria-hidden="true">
+    <div class="modal-dialog modal-dialog-centered">
+      <div class="modal-content" role="alertdialog" aria-modal="true">
+        <div class="modal-header">
+          <h2 class="modal-title h5 text-danger" id="errorTitle"><i class="bi bi-exclamation-triangle me-1"></i>เกิดข้อผิดพลาด</h2>
+          <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="ปิด"></button>
+        </div>
+        <div class="modal-body"><p class="mb-0" id="errorMsg"></p></div>
+        <div class="modal-footer"><button type="button" class="btn btn-primary" data-bs-dismiss="modal">ตกลง</button></div>
+      </div>
+    </div>
+  </div>
+
+  <div class="toast-container position-fixed top-0 end-0 p-3" id="toastWrap"></div>
+  <div id="printArea"></div>
+
+  <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3/dist/js/bootstrap.bundle.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/chart.js@4/dist/chart.umd.min.js"></script>
+  <script>
+(function () {
+  'use strict';
+
+  /* ================= สถานะและค่าคงที่ ================= */
+  const LS_TOKEN = 'sportsapp_token';
+  const LS_THEME = 'sportsapp_theme';
+  const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+  const PHONE_RE = /^0\d{8,9}$/;
+  const ADMIN_VIEWS = ['certificates', 'users', 'settings'];
+  const TEAM_STATUSES = ['รออนุมัติ', 'อนุมัติ', 'ปฏิเสธ'];
+  const PAY_STATUSES = ['ค้างชำระ', 'ชำระแล้ว'];
+  const MATCH_STATUSES = ['กำหนดการ', 'กำลังแข่ง', 'จบแล้ว'];
+  const TH_MONTHS = ['ม.ค.', 'ก.พ.', 'มี.ค.', 'เม.ย.', 'พ.ค.', 'มิ.ย.', 'ก.ค.', 'ส.ค.', 'ก.ย.', 'ต.ค.', 'พ.ย.', 'ธ.ค.'];
+  const MAPS_URL = 'https:\/\/www.google.com/maps';
+  const MAPS_DIR = 'https:\/\/www.google.com/maps/dir/?api=1&destination=';
+  const PALETTE = ['#0d6efd', '#20c997', '#fd7e14', '#6f42c1', '#dc3545', '#ffc107', '#0dcaf0', '#198754', '#d63384', '#6c757d'];
+  const IN_APP = /Line[\/]/i.test(navigator.userAgent) || /FBAN|FBAV|Instagram/i.test(navigator.userAgent);
+  const LIVE_CAM = !!(navigator.mediaDevices && navigator.mediaDevices.getUserMedia);
+
+  const APP = {
+    token: '', user: null, view: 'dashboard', users: [], dash: null, charts: {},
+    settings: { eventName: 'ระบบจัดการแข่งขันกีฬา', sports: [], fee: 0 },
+    lookups: { teams: [], venues: [], referees: [], sports: [] },
+    pendingPhoto: null
+  };
+
+  /* ================= ตัวช่วยพื้นฐาน ================= */
+  const $ = (s, r) => (r || document).querySelector(s);
+  const $$ = (s, r) => Array.from((r || document).querySelectorAll(s));
+
+  function esc(v) {
+    return String(v === null || v === undefined ? '' : v).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+  }
+  function pad(n) { return String(n).padStart(2, '0'); }
+  function todayStr() { const d = new Date(); return d.getFullYear() + '-' + pad(d.getMonth() + 1) + '-' + pad(d.getDate()); }
+  function fmtDate(s) {
+    const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(s || '');
+    if (!m) return s || '-';
+    return Number(m[3]) + ' ' + TH_MONTHS[Number(m[2]) - 1] + ' ' + (Number(m[1]) + 543);
+  }
+  function fmtDT(s) {
+    const m = /^(\d{4})-(\d{2})-(\d{2})[ T](\d{2}):(\d{2})/.exec(s || '');
+    return m ? fmtDate(s) + ' ' + m[4] + ':' + m[5] : fmtDate(s);
+  }
+  function fmtNum(n) { return Number(n || 0).toLocaleString('th-TH'); }
+  function money(v) { return Number(v || 0).toLocaleString('th-TH', { maximumFractionDigits: 2 }) + ' บาท'; }
+  function isAdmin() { return !!(APP.user && APP.user.role === 'admin'); }
+  function modal(sel) { return bootstrap.Modal.getOrCreateInstance($(sel)); }
+  function debounce(fn, ms) { let t; return function () { const a = arguments; clearTimeout(t); t = setTimeout(() => fn.apply(null, a), ms); }; }
+  function stamp() { const d = new Date(); return d.getFullYear() + pad(d.getMonth() + 1) + pad(d.getDate()) + '_' + pad(d.getHours()) + pad(d.getMinutes()); }
+  function nowText() { const d = new Date(); return fmtDate(todayStr()) + ' ' + pad(d.getHours()) + ':' + pad(d.getMinutes()); }
+
+  /* ================= เรียก server ================= */
+  function hasServer() { return typeof google !== 'undefined' && google.script && google.script.run; }
+
+  function rpc(name) {
+    const args = Array.prototype.slice.call(arguments, 1);
+    return new Promise(function (resolve, reject) {
+      if (!hasServer()) { reject(new Error('ยังเชื่อมต่อเซิร์ฟเวอร์ไม่ได้ (หน้าพรีวิว) เปิดจากลิงก์แอปจริงเพื่อใช้งาน')); return; }
+      const runner = google.script.run
+        .withSuccessHandler(resolve)
+        .withFailureHandler(function (err) { reject(new Error((err && err.message) || String(err) || 'เชื่อมต่อเซิร์ฟเวอร์ไม่สำเร็จ')); });
+      runner[name].apply(runner, args);
+    });
+  }
+
+  async function api(name) {
+    const res = await rpc.apply(null, arguments);
+    if (!res || res.ok === false) {
+      const err = new Error((res && res.message) || 'เกิดข้อผิดพลาด กรุณาลองใหม่');
+      if (res && res.auth) { err.auth = true; onAuthLost(err.message); }
+      throw err;
+    }
+    return res;
+  }
+
+  /* ================= การแจ้งเตือน ================= */
+  function toast(msg, type) {
+    type = type || 'success';
+    const icon = type === 'danger' ? 'bi-x-circle' : (type === 'warning' ? 'bi-exclamation-circle' : (type === 'secondary' ? 'bi-info-circle' : 'bi-check-circle'));
+    const el = document.createElement('div');
+    el.className = 'toast align-items-center border-0 text-bg-' + type;
+    el.setAttribute('role', 'status');
+    el.setAttribute('aria-live', 'polite');
+    el.setAttribute('aria-atomic', 'true');
+    el.innerHTML = '<div class="d-flex"><div class="toast-body"><i class="bi ' + icon + ' me-2"></i>' + esc(msg) + '</div>' +
+      '<button type="button" class="btn-close ' + (type === 'warning' ? '' : 'btn-close-white') + ' me-2 m-auto" data-bs-dismiss="toast" aria-label="ปิด"></button></div>';
+    $('#toastWrap').appendChild(el);
+    el.addEventListener('hidden.bs.toast', () => el.remove());
+    new bootstrap.Toast(el, { delay: 2500 }).show();
+  }
+
+  function showError(err, title) {
+    if (err && err.auth) return;
+    const msg = typeof err === 'string' ? err : ((err && err.message) || 'เกิดข้อผิดพลาด');
+    $('#errorTitle').textContent = title || 'เกิดข้อผิดพลาด';
+    $('#errorMsg').textContent = msg;
+    modal('#errorModal').show();
+  }
+
+  function confirmDialog(msg, opts) {
+    opts = opts || {};
+    return new Promise(function (resolve) {
+      const m = $('#confirmModal');
+      const ok = $('#confirmOk');
+      $('#confirmTitle').textContent = opts.title || 'ยืนยันการทำรายการ';
+      $('#confirmMsg').textContent = msg;
+      ok.className = 'btn ' + (opts.danger ? 'btn-danger' : 'btn-primary');
+      ok.textContent = opts.okText || 'ยืนยัน';
+      let result = false;
+      const inst = modal('#confirmModal');
+      const onOk = function () { result = true; inst.hide(); };
+      ok.addEventListener('click', onOk);
+      m.addEventListener('hidden.bs.modal', function () { ok.removeEventListener('click', onOk); resolve(result); }, { once: true });
+      inst.show();
+    });
+  }
+
+  function setBusy(btn, busy, label) {
+    if (!btn) return;
+    if (busy) {
+      if (btn.dataset.busy === '1') return;
+      btn.dataset.busy = '1';
+      btn.dataset.html = btn.innerHTML;
+      btn.disabled = true;
+      btn.innerHTML = '<span class="spinner-border spinner-border-sm me-1" aria-hidden="true"></span>' + esc(label || 'กำลังบันทึก…');
+    } else {
+      btn.disabled = false;
+      if (btn.dataset.busy === '1') { btn.innerHTML = btn.dataset.html; }
+      delete btn.dataset.busy;
+      delete btn.dataset.html;
+    }
+  }
+
+  function emptyState(text, icon) {
+    return '<div class="empty-state"><i class="bi ' + (icon || 'bi-inbox') + '"></i><div>' + esc(text) + '</div></div>';
+  }
+  function skeleton(n) {
+    let h = '<div aria-busy="true" aria-label="กำลังโหลด">';
+    for (let i = 0; i < (n || 5); i++) h += '<div class="skeleton-line" style="width:' + (60 + (i * 13) % 40) + '%"></div>';
+    return h + '</div>';
+  }
+  function errorBox(msg, reload) {
+    return '<div class="empty-state text-danger"><i class="bi bi-exclamation-triangle"></i><div>' + esc(msg) + '</div>' +
+      '<button type="button" class="btn btn-sm btn-outline-primary mt-2" data-reload="' + esc(reload) + '"><i class="bi bi-arrow-clockwise me-1"></i>ลองใหม่</button></div>';
+  }
+
+  /* ================= ตรวจฟอร์ม ================= */
+  function clearInvalid(form) {
+    $$('.is-invalid', form).forEach(el => el.classList.remove('is-invalid'));
+  }
+  function setInvalid(el, msg) {
+    el.classList.add('is-invalid');
+    let fb = el.parentElement.querySelector('.invalid-feedback');
+    if (fb) fb.textContent = msg;
+  }
+  function validateFields(form, rules) {
+    clearInvalid(form);
+    let first = null;
+    rules.forEach(function (r) {
+      const el = $('#' + r[0]);
+      const v = (el.value || '').trim();
+      if (!r[1](v)) { setInvalid(el, r[2]); if (!first) first = el; }
+    });
+    if (first) { first.focus(); return false; }
+    return true;
+  }
+  function fillSelect(sel, opts, placeholder, keep) {
+    const cur = keep ? sel.value : '';
+    sel.innerHTML = (placeholder !== null ? '<option value="">' + esc(placeholder) + '</option>' : '') +
+      opts.map(o => '<option value="' + esc(o[0]) + '">' + esc(o[1]) + '</option>').join('');
+    if (keep && cur && opts.some(o => String(o[0]) === cur)) sel.value = cur;
+  }
+
+  /* ================= ธีม ================= */
+  function applyTheme(dark) {
+    document.documentElement.classList.toggle('dark', dark);
+    document.documentElement.setAttribute('data-bs-theme', dark ? 'dark' : 'light');
+    $$('.theme-icon').forEach(i => { i.className = 'bi theme-icon ' + (dark ? 'bi-sun' : 'bi-moon-stars'); });
+    try { localStorage.setItem(LS_THEME, dark ? 'dark' : 'light'); } catch (e) { }
+    if (APP.view === 'dashboard' && APP.dash && APP.user) renderCharts(APP.dash);
+  }
+
+  /* ================= token ================= */
+  function loadToken() { try { return localStorage.getItem(LS_TOKEN) || sessionStorage.getItem(LS_TOKEN) || ''; } catch (e) { return ''; } }
+  function saveToken(t, remember) {
+    try {
+      localStorage.removeItem(LS_TOKEN);
+      sessionStorage.removeItem(LS_TOKEN);
+      (remember ? localStorage : sessionStorage).setItem(LS_TOKEN, t);
+    } catch (e) { }
+    APP.token = t;
+  }
+  function clearToken() {
+    try { localStorage.removeItem(LS_TOKEN); sessionStorage.removeItem(LS_TOKEN); } catch (e) { }
+    APP.token = '';
+  }
+
+  /* ================= หน้าจอ ================= */
+  function showScreen(name) {
+    ['boot', 'setup', 'login', 'app'].forEach(n => $('#' + n + 'View').classList.toggle('d-none', n !== name));
+  }
+
+  function showLoginAlert(msg, type) {
+    const a = $('#loginAlert');
+    a.className = 'alert alert-' + (type || 'danger');
+    a.textContent = msg;
+  }
+
+  function onAuthLost(msg) {
+    clearToken();
+    APP.user = null;
+    stopCamera();
+    $$('.modal.show').forEach(m => { const i = bootstrap.Modal.getInstance(m); if (i) i.hide(); });
+    showScreen('login');
+    showLoginAlert(msg || 'กรุณาเข้าสู่ระบบใหม่', 'warning');
+  }
+
+  function applyEventName() {
+    const n = APP.settings.eventName || 'ระบบจัดการแข่งขันกีฬา';
+    $('#topTitle').textContent = n;
+    $('#sidebarTitle').textContent = n;
+    $('#loginEvent').textContent = n;
+    document.title = n;
+  }
+
+  function enterApp(r) {
+    APP.user = r.user;
+    if (r.settings) APP.settings = r.settings;
+    if (r.lookups) APP.lookups = r.lookups;
+    document.body.classList.toggle('is-admin', isAdmin());
+    $$('.admin-only').forEach(el => el.classList.toggle('d-none', !isAdmin()));
+    $('#userName').textContent = APP.user.name;
+    $('#userRole').textContent = APP.user.roleLabel + ' · ' + APP.user.username;
+    applyEventName();
+    refreshSelects();
+    Object.keys(TABLES).forEach(renderChips);
+    showScreen('app');
+    showView('dashboard');
+  }
+
+  async function refreshLookups() {
+    try {
+      const r = await api('getLookups', APP.token);
+      APP.lookups = r.lookups;
+      APP.settings = r.settings;
+      applyEventName();
+      refreshSelects();
+    } catch (e) { showError(e); }
+  }
+
+  function sportOpts() { return APP.lookups.sports.map(s => [s, s]); }
+  function teamOpts(filterFn) {
+    return APP.lookups.teams.filter(filterFn || (() => true)).map(t => [t.id, t.name + ' (' + t.sport + ')' + (t.status !== 'อนุมัติ' ? ' · ' + t.status : '')]);
+  }
+
+  function refreshSelects() {
+    fillSelect($('#athTeamFilter'), teamOpts(t => t.status !== 'ปฏิเสธ'), 'ทุกทีม', true);
+    fillSelect($('#cTeam'), teamOpts(t => t.status === 'อนุมัติ'), 'เลือกทีม (เฉพาะทีมที่อนุมัติ)', true);
+    const ss = $('#standSport');
+    fillSelect(ss, sportOpts(), null, true);
+  }
+
+  /* ================= เมนู ================= */
+  function showView(v) {
+    if (ADMIN_VIEWS.indexOf(v) >= 0 && !isAdmin()) v = 'dashboard';
+    if (v !== APP.view) stopCamera();
+    APP.view = v;
+    $$('.view').forEach(s => s.classList.toggle('d-none', s.id !== 'view-' + v));
+    $$('#sidebar [data-view]').forEach(b => {
+      const on = b.dataset.view === v;
+      b.classList.toggle('active', on);
+      if (on) b.setAttribute('aria-current', 'page'); else b.removeAttribute('aria-current');
+    });
+    const oc = bootstrap.Offcanvas.getInstance($('#sidebar'));
+    if (oc) oc.hide();
+    window.scrollTo(0, 0);
+    loadView(v);
+  }
+
+  function loadView(v) {
+    if (v === 'dashboard') return loadDashboard();
+    if (TABLES[v]) return loadTable(v);
+    if (v === 'standings') return loadStandings();
+    if (v === 'venues') return refreshLookups().then(renderVenues);
+    if (v === 'users') return loadUsers();
+    if (v === 'settings') return loadSettings();
+  }
+
+  /* ================= ป้ายสถานะ ================= */
+  function statusBadge(s) {
+    const map = { 'รออนุมัติ': 'warning', 'อนุมัติ': 'success', 'ปฏิเสธ': 'danger', 'กำหนดการ': 'secondary', 'กำลังแข่ง': 'primary', 'จบแล้ว': 'success' };
+    return '<span class="badge rounded-pill text-bg-' + (map[s] || 'secondary') + '">' + esc(s || '-') + '</span>';
+  }
+  function payBadge(r) {
+    const paid = r.paymentStatus === 'ชำระแล้ว';
+    const cls = paid ? 'text-bg-success' : 'text-bg-danger';
+    const inner = '<i class="bi ' + (paid ? 'bi-check2' : 'bi-hourglass-split') + ' me-1"></i>' + esc(r.paymentStatus || 'ค้างชำระ');
+    if (isAdmin()) {
+      return '<button type="button" class="badge border-0 ' + cls + '" data-act="toggle-pay" data-entity="teams" data-id="' + esc(r.id) + '" title="กดเพื่อสลับสถานะการชำระ">' + inner + '</button>';
+    }
+    return '<span class="badge ' + cls + '">' + inner + '</span>';
+  }
+  function actBtn(act, entity, id, icon, variant, label) {
+    return '<button type="button" class="btn btn-' + variant + '" data-act="' + act + '" data-entity="' + entity + '" data-id="' + esc(id) + '" title="' + esc(label) + '" aria-label="' + esc(label) + '"><i class="bi ' + icon + '"></i></button>';
+  }
+
+  /* ================= ตารางข้อมูล ================= */
+  const TABLES = {
+    teams: {
+      title: 'รายชื่อทีม', file: 'ทีม', emptyIcon: 'bi-people', defSort: 'createdAt', defDir: 'desc',
+      chips: () => [
+        { key: 'status', label: 'สถานะ', options: TEAM_STATUSES },
+        { key: 'paymentStatus', label: 'ค่าสมัคร', options: PAY_STATUSES },
+        { key: 'sport', label: 'กีฬา', options: APP.lookups.sports }
+      ],
+      columns: [
+        { label: 'ทีม', sort: 'name', render: r => '<div class="fw-semibold">' + esc(r.name) + '</div><div class="small text-muted">' + esc(r.sport) + ' · นักกีฬา ' + esc(r.athleteCount) + ' คน' + (r.source === 'Google Form' ? ' · <i class="bi bi-ui-checks"></i> ฟอร์ม' : '') + '</div>' },
+        { label: 'ผู้ติดต่อ', sort: 'contactName', render: r => esc(r.contactName) + '<div class="small text-muted">' + esc(r.phone) + (r.email ? '<br>' + esc(r.email) : '') + '</div>' },
+        { label: 'ค่าสมัคร', sort: 'fee', render: r => '<div>' + esc(money(r.fee)) + '</div>' + payBadge(r) },
+        { label: 'สถานะ', sort: 'status', render: r => statusBadge(r.status) + (r.approvedBy ? '<div class="small text-muted mt-1">' + esc(r.approvedBy) + '<br>' + esc(fmtDT(r.approvedAt)) + '</div>' : '') },
+        {
+          label: '', admin: true, cls: 'text-end', render: r => '<div class="btn-group btn-group-sm">' +
+            (r.status !== 'อนุมัติ' ? actBtn('approve-team', 'teams', r.id, 'bi-check-lg', 'success', 'อนุมัติ') : '') +
+            (r.status !== 'ปฏิเสธ' ? actBtn('reject-team', 'teams', r.id, 'bi-x-lg', 'outline-danger', 'ปฏิเสธ') : '') +
+            actBtn('edit-team', 'teams', r.id, 'bi-pencil', 'outline-secondary', 'แก้ไข') +
+            actBtn('delete-team', 'teams', r.id, 'bi-trash', 'outline-danger', 'ลบ') + '</div>'
+        }
+      ],
+      csv: [['name', 'ชื่อทีม'], ['sport', 'ชนิดกีฬา'], ['contactName', 'ผู้ติดต่อ'], ['phone', 'เบอร์โทร'], ['email', 'อีเมล'], ['fee', 'ค่าสมัคร'], ['paymentStatus', 'การชำระเงิน'], ['status', 'สถานะ'], ['approvedBy', 'ผู้อนุมัติ'], ['approvedAt', 'เวลาอนุมัติ'], ['athleteCount', 'จำนวนนักกีฬา'], ['source', 'ช่องทาง'], ['createdAt', 'วันที่สมัคร']]
+    },
+    athletes: {
+      title: 'รายชื่อนักกีฬา', file: 'นักกีฬา', emptyIcon: 'bi-person-badge', defSort: 'name', defDir: 'asc',
+      chips: () => [{ key: 'sport', label: 'กีฬา', options: APP.lookups.sports }],
+      columns: [
+        { label: 'รูป', render: r => r.hasPhoto ? '<button type="button" class="thumb-btn" data-act="view-photo" data-entity="athletes" data-id="' + esc(r.id) + '" aria-label="ดูรูป ' + esc(r.name) + '"><i class="bi bi-image"></i></button>' : '<span class="thumb-btn"><i class="bi bi-person"></i></span>' },
+        { label: 'ชื่อ', sort: 'name', render: r => '<div class="fw-semibold">' + esc(r.name) + '</div>' + (r.birthDate ? '<div class="small text-muted">เกิด ' + esc(fmtDate(r.birthDate)) + '</div>' : '') },
+        { label: 'ทีม', sort: 'teamName', render: r => esc(r.teamName) + '<div class="small text-muted">' + esc(r.sport) + '</div>' },
+        { label: 'เลขบัตร / เบอร์โทร', render: r => '<div>' + esc(r.nationalId || '-') + '</div><div class="small text-muted">' + esc(r.phone || '-') + '</div>' },
+        {
+          label: '', admin: true, cls: 'text-end', render: r => '<div class="btn-group btn-group-sm">' +
+            actBtn('edit-athlete', 'athletes', r.id, 'bi-pencil', 'outline-secondary', 'แก้ไข') +
+            actBtn('delete-athlete', 'athletes', r.id, 'bi-trash', 'outline-danger', 'ลบ') + '</div>'
+        }
+      ],
+      csv: [['name', 'ชื่อ-นามสกุล'], ['teamName', 'ทีม'], ['sport', 'ชนิดกีฬา'], ['nationalId', 'เลขบัตรประชาชน'], ['phone', 'เบอร์โทร'], ['birthDate', 'วันเกิด']]
+    },
+    matches: {
+      title: 'ตารางแข่งขัน', file: 'ตารางแข่ง', emptyIcon: 'bi-calendar-x', defSort: 'date', defDir: 'asc',
+      chips: () => [
+        { key: 'status', label: 'สถานะ', options: MATCH_STATUSES },
+        { key: 'sport', label: 'กีฬา', options: APP.lookups.sports }
+      ],
+      columns: [
+        { label: 'วัน-เวลา', sort: 'date', render: r => '<div class="fw-semibold text-nowrap">' + esc(fmtDate(r.date)) + '</div><div class="small text-muted">' + esc(r.time) + ' น. · ' + esc(r.sport) + '</div>' },
+        {
+          label: 'คู่แข่งขัน', render: r => '<div class="d-flex align-items-center flex-wrap gap-1"><span>' + esc(r.teamAName) + '</span>' +
+            '<span class="score">' + (r.scoreA !== '' || r.scoreB !== '' ? esc(r.scoreA || '0') + ' – ' + esc(r.scoreB || '0') : 'vs') + '</span><span>' + esc(r.teamBName) + '</span></div>'
+        },
+        {
+          label: 'สนาม', sort: 'venueName', render: r => esc(r.venueName) +
+            (r.venueAddress || r.venueName !== '-' ? '<div><a class="small" target="_blank" rel="noopener" href="' + esc(MAPS_DIR + encodeURIComponent(r.venueAddress || r.venueName)) + '"><i class="bi bi-sign-turn-right me-1"></i>นำทาง</a></div>' : '')
+        },
+        { label: 'กรรมการ', render: r => esc(r.refereeName || '-') },
+        { label: 'สถานะ', sort: 'status', render: r => statusBadge(r.status) },
+        {
+          label: '', cls: 'text-end', render: r => '<div class="btn-group btn-group-sm">' +
+            (r.hasPhoto ? actBtn('view-photo', 'matches', r.id, 'bi-image', 'outline-secondary', 'ดูรูป') : '') +
+            (r.canEdit ? actBtn('result-match', 'matches', r.id, 'bi-clipboard-check', 'primary', 'บันทึกผล') : '') +
+            (isAdmin() ? actBtn('edit-match', 'matches', r.id, 'bi-pencil', 'outline-secondary', 'แก้ไขกำหนดการ') + actBtn('delete-match', 'matches', r.id, 'bi-trash', 'outline-danger', 'ลบ') : '') + '</div>'
+        }
+      ],
+      csv: [['date', 'วันที่'], ['time', 'เวลา'], ['sport', 'ชนิดกีฬา'], ['teamAName', 'ทีม A'], ['scoreA', 'สกอร์ A'], ['scoreB', 'สกอร์ B'], ['teamBName', 'ทีม B'], ['venueName', 'สนาม'], ['refereeName', 'กรรมการ'], ['status', 'สถานะ'], ['note', 'บันทึก']]
+    },
+    certificates: {
+      title: 'เกียรติบัตรที่ออกแล้ว', file: 'เกียรติบัตร', emptyIcon: 'bi-award', defSort: 'createdAt', defDir: 'desc',
+      chips: () => [],
+      columns: [
+        { label: 'ผู้รับ', sort: 'recipient', render: r => '<div class="fw-semibold">' + esc(r.recipient) + '</div><div class="small text-muted">' + esc(r.teamName) + '</div>' },
+        { label: 'รางวัล', sort: 'award', render: r => esc(r.award) + (r.emailedTo ? '<div class="small text-success"><i class="bi bi-envelope-check me-1"></i>ส่งอีเมลแล้ว</div>' : '') },
+        { label: 'วันที่ออก', sort: 'createdAt', render: r => '<span class="text-nowrap">' + esc(fmtDT(r.createdAt)) + '</span>' },
+        {
+          label: '', cls: 'text-end', render: r => '<div class="btn-group btn-group-sm">' +
+            (r.hasFile ? actBtn('dl-cert', 'certificates', r.id, 'bi-download', 'primary', 'ดาวน์โหลด PDF') : '') +
+            actBtn('delete-cert', 'certificates', r.id, 'bi-trash', 'outline-danger', 'ลบ') + '</div>'
+        }
+      ],
+      csv: [['createdAt', 'วันที่ออก'], ['recipient', 'ผู้รับ'], ['teamName', 'ทีม'], ['award', 'รางวัล'], ['emailedTo', 'ส่งอีเมลถึง'], ['createdBy', 'ผู้ออก']]
+    }
+  };
+
+  const TSTATE = {};
+  function tstate(entity) {
+    if (!TSTATE[entity]) {
+      const cfg = TABLES[entity];
+      TSTATE[entity] = { page: 1, pageSize: 10, q: '', filters: {}, sort: cfg.defSort, dir: cfg.defDir, rows: [], total: 0, pages: 1, seq: 0 };
+    }
+    return TSTATE[entity];
+  }
+  function hasFilters(st) { return Object.keys(st.filters).some(k => st.filters[k]); }
+
+  async function loadTable(entity) {
+    const st = tstate(entity);
+    const box = $('[data-table="' + entity + '"]');
+    const seq = ++st.seq;
+    box.innerHTML = skeleton(6);
+    try {
+      const r = await api('listRecords', APP.token, entity, { page: st.page, pageSize: st.pageSize, q: st.q, filters: st.filters, sort: st.sort, dir: st.dir });
+      if (seq !== st.seq) return;
+      st.rows = r.rows; st.total = r.total; st.page = r.page; st.pages = r.pages;
+      renderTable(entity);
+    } catch (e) {
+      if (seq !== st.seq) return;
+      box.innerHTML = errorBox(e.message, entity);
+      $('[data-pager="' + entity + '"]').innerHTML = '';
+      showError(e);
+    }
+  }
+
+  function renderTable(entity) {
+    const cfg = TABLES[entity], st = tstate(entity);
+    const box = $('[data-table="' + entity + '"]');
+    if (!st.rows.length) {
+      box.innerHTML = emptyState(st.q || hasFilters(st) ? 'ไม่พบข้อมูลที่ตรงกับการค้นหา' : 'ยังไม่มีข้อมูล', cfg.emptyIcon);
+      renderPager(entity);
+      return;
+    }
+    const cols = cfg.columns.filter(c => !c.admin || isAdmin());
+    let h = '<div class="table-responsive"><table class="table table-hover align-middle mb-0 app-table"><thead><tr>';
+    cols.forEach(function (c) {
+      if (c.sort) {
+        const active = st.sort === c.sort;
+        const icon = active ? (st.dir === 'asc' ? 'bi-sort-up' : 'bi-sort-down') : 'bi-arrow-down-up opacity-50';
+        h += '<th scope="col" aria-sort="' + (active ? (st.dir === 'asc' ? 'ascending' : 'descending') : 'none') + '"><button type="button" class="th-sort' + (active ? ' active' : '') + '" data-sort="' + entity + '" data-key="' + c.sort + '">' + esc(c.label) + ' <i class="bi ' + icon + '"></i></button></th>';
+      } else {
+        h += '<th scope="col"' + (c.cls ? ' class="' + c.cls + '"' : '') + '>' + esc(c.label) + '</th>';
+      }
+    });
+    h += '</tr></thead><tbody>';
+    st.rows.forEach(function (r) {
+      h += '<tr>' + cols.map(c => '<td' + (c.cls ? ' class="' + c.cls + '"' : '') + '>' + c.render(r) + '</td>').join('') + '</tr>';
+    });
+    box.innerHTML = h + '</tbody></table></div>';
+    renderPager(entity);
+  }
+
+  function pageWindow(cur, total) {
+    const out = [];
+    for (let p = 1; p <= total; p++) {
+      if (p === 1 || p === total || Math.abs(p - cur) <= 1) out.push(p);
+      else if (out[out.length - 1] !== '…') out.push('…');
+    }
+    return out;
+  }
+  function pageItem(entity, p, label, disabled, active, aria) {
+    return '<li class="page-item' + (disabled ? ' disabled' : '') + (active ? ' active' : '') + '"><button type="button" class="page-link" data-page="' + p + '" data-entity="' + entity + '" aria-label="' + esc(aria) + '"' + (active ? ' aria-current="page"' : '') + (disabled ? ' disabled' : '') + '>' + label + '</button></li>';
+  }
+  function renderPager(entity) {
+    const st = tstate(entity), box = $('[data-pager="' + entity + '"]');
+    if (!box) return;
+    if (!st.total) { box.innerHTML = ''; return; }
+    const from = (st.page - 1) * st.pageSize + 1, to = Math.min(st.total, st.page * st.pageSize);
+    let h = '<div class="d-flex flex-wrap align-items-center gap-2 mt-3"><div class="small text-muted me-auto">แสดง ' + from + '–' + to + ' จาก ' + fmtNum(st.total) + ' รายการ</div>';
+    h += '<select class="form-select form-select-sm w-auto" data-pagesize="' + entity + '" aria-label="จำนวนรายการต่อหน้า">' +
+      [10, 25, 50].map(n => '<option value="' + n + '"' + (n === st.pageSize ? ' selected' : '') + '>' + n + ' / หน้า</option>').join('') + '</select>';
+    if (st.pages > 1) {
+      h += '<nav aria-label="เปลี่ยนหน้า"><ul class="pagination pagination-sm mb-0">';
+      h += pageItem(entity, st.page - 1, '<i class="bi bi-chevron-left"></i>', st.page <= 1, false, 'หน้าก่อน');
+      pageWindow(st.page, st.pages).forEach(function (p) {
+        h += p === '…' ? '<li class="page-item disabled"><span class="page-link">…</span></li>' : pageItem(entity, p, String(p), false, p === st.page, 'หน้า ' + p);
+      });
+      h += pageItem(entity, st.page + 1, '<i class="bi bi-chevron-right"></i>', st.page >= st.pages, false, 'หน้าถัดไป');
+      h += '</ul></nav>';
+    }
+    box.innerHTML = h + '</div>';
+  }
+
+  function renderChips(entity) {
+    const box = $('[data-chips="' + entity + '"]');
+    if (!box) return;
+    const st = tstate(entity);
+    const groups = TABLES[entity].chips();
+    box.innerHTML = groups.map(function (g) {
+      const cur = st.filters[g.key] || '';
+      return '<div class="chip-group" role="group" aria-label="กรองตาม' + esc(g.label) + '"><span class="chip-label">' + esc(g.label) + '</span>' +
+        [''].concat(g.options).map(o => '<button type="button" class="chip' + (cur === o ? ' active' : '') + '" data-chip="' + entity + '" data-key="' + esc(g.key) + '" data-value="' + esc(o) + '" aria-pressed="' + (cur === o) + '">' + esc(o || 'ทั้งหมด') + '</button>').join('') + '</div>';
+    }).join('');
+  }
+
+  /* ================= CSV / พิมพ์ ================= */
+  function csvCell(v) {
+    let s = String(v === null || v === undefined ? '' : v);
+    if (/^[=+\-@\t\r]/.test(s)) s = "'" + s;
+    return '"' + s.replace(/"/g, '""') + '"';
+  }
+  function downloadBlob(blob, filename) {
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url; a.download = filename; a.target = '_self'; a.rel = 'noopener';
+    document.body.appendChild(a); a.click(); a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 3000);
+  }
+  async function fetchAll(entity) {
+    const st = tstate(entity);
+    const r = await api('listRecords', APP.token, entity, { q: st.q, filters: st.filters, sort: st.sort, dir: st.dir, all: true });
+    return r.rows;
+  }
+  async function exportCsv(entity, btn) {
+    const cfg = TABLES[entity];
+    setBusy(btn, true, 'กำลังเตรียม…');
+    try {
+      const rows = await fetchAll(entity);
+      if (!rows.length) { toast('ไม่มีข้อมูลให้ส่งออก', 'secondary'); return; }
+      const lines = [cfg.csv.map(c => csvCell(c[1])).join(',')].concat(rows.map(r => cfg.csv.map(c => csvCell(r[c[0]])).join(',')));
+      downloadBlob(new Blob(['﻿' + lines.join('\r\n')], { type: 'text/csv;charset=utf-8' }), cfg.file + '_' + stamp() + '.csv');
+      toast('ส่งออก CSV ' + rows.length + ' รายการแล้ว');
+    } catch (e) { showError(e); } finally { setBusy(btn, false); }
+  }
+  function printRows(title, cols, rows) {
+    $('#printArea').innerHTML = '<h2>' + esc(APP.settings.eventName) + '</h2><h3>' + esc(title) + '</h3>' +
+      '<p class="print-meta">พิมพ์เมื่อ ' + esc(nowText()) + ' · ' + rows.length + ' รายการ</p>' +
+      '<table class="print-table"><thead><tr>' + cols.map(c => '<th>' + esc(c[1]) + '</th>').join('') + '</tr></thead><tbody>' +
+      rows.map(r => '<tr>' + cols.map(c => '<td>' + esc(r[c[0]]) + '</td>').join('') + '</tr>').join('') + '</tbody></table>';
+    setTimeout(() => window.print(), 80);
+  }
+  async function printEntity(entity, btn) {
+    setBusy(btn, true, 'กำลังเตรียม…');
+    try {
+      const rows = await fetchAll(entity);
+      if (!rows.length) { toast('ไม่มีข้อมูลให้พิมพ์', 'secondary'); return; }
+      printRows(TABLES[entity].title, TABLES[entity].csv, rows);
+    } catch (e) { showError(e); } finally { setBusy(btn, false); }
+  }
+
+  /* ================= แดชบอร์ด ================= */
+  async function loadDashboard() {
+    $('#kpiRow').innerHTML = '<div class="col-12">' + skeleton(3) + '</div>';
+    $('#todayList').innerHTML = skeleton(3);
+    $('#pendingList').innerHTML = skeleton(3);
+    try {
+      const d = await api('getDashboard', APP.token);
+      APP.dash = d;
+      renderKpis(d.kpi);
+      renderCharts(d);
+      renderToday(d.today);
+      renderPending(d.pending);
+    } catch (e) {
+      $('#kpiRow').innerHTML = '<div class="col-12">' + errorBox(e.message, 'dashboard') + '</div>';
+      $('#todayList').innerHTML = '';
+      $('#pendingList').innerHTML = '';
+      showError(e);
+    }
+  }
+
+  function renderKpis(k) {
+    const items = [
+      { icon: 'bi-people', label: 'ทีมทั้งหมด', value: fmtNum(k.teams), color: 'primary', view: 'teams' },
+      { icon: 'bi-person-badge', label: 'นักกีฬา', value: fmtNum(k.athletes), color: 'info', view: 'athletes' },
+      { icon: 'bi-calendar-event', label: 'แมตช์วันนี้', value: fmtNum(k.todayMatches), color: 'success', view: 'matches' },
+      { icon: 'bi-hourglass-split', label: 'ทีมรออนุมัติ', value: fmtNum(k.pending), color: 'warning', view: 'teams', preset: 'status|รออนุมัติ' },
+      { icon: 'bi-cash-coin', label: 'ค่าสมัครค้างชำระ', value: money(k.unpaid), color: 'danger', view: 'teams', preset: 'paymentStatus|ค้างชำระ', sub: fmtNum(k.unpaidCount) + ' ทีม' }
+    ];
+    $('#kpiRow').innerHTML = items.map(i => '<div class="col-6 col-md-4 col-xl">' +
+      '<button type="button" class="kpi-card w-100 text-start" data-view="' + i.view + '"' + (i.preset ? ' data-preset="' + esc(i.preset) + '"' : '') + '>' +
+      '<span class="kpi-icon text-bg-' + i.color + '"><i class="bi ' + i.icon + '"></i></span>' +
+      '<span class="kpi-label">' + esc(i.label) + '</span><span class="kpi-value">' + esc(i.value) + '</span>' +
+      (i.sub ? '<span class="kpi-sub">' + esc(i.sub) + '</span>' : '') + '</button></div>').join('');
+  }
+
+  function destroyChart(key) { if (APP.charts[key]) { APP.charts[key].destroy(); APP.charts[key] = null; } }
+
+  function renderCharts(d) {
+    if (typeof Chart === 'undefined') {
+      $('#sportEmpty').classList.remove('d-none');
+      $('#sportEmpty').innerHTML = '<i class="bi bi-wifi-off"></i>โหลดไลบรารีกราฟไม่สำเร็จ';
+      return;
+    }
+    const css = getComputedStyle(document.documentElement);
+    const text = css.getPropertyValue('--app-text').trim() || '#1e293b';
+    const grid = css.getPropertyValue('--app-border').trim() || '#e2e8f0';
+    const surface = css.getPropertyValue('--app-surface').trim() || '#ffffff';
+    Chart.defaults.font.family = "'Sarabun', sans-serif";
+    Chart.defaults.color = text;
+    destroyChart('days');
+    APP.charts.days = new Chart($('#chartDays'), {
+      type: 'bar',
+      data: {
+        labels: d.days.labels,
+        datasets: [
+          { label: 'แมตช์ทั้งหมด', data: d.days.total, backgroundColor: 'rgba(13,110,253,.55)', borderRadius: 6 },
+          { label: 'จบแล้ว', data: d.days.done, backgroundColor: 'rgba(25,135,84,.75)', borderRadius: 6 }
+        ]
+      },
+      options: {
+        responsive: true, maintainAspectRatio: false,
+        scales: { x: { grid: { color: grid } }, y: { beginAtZero: true, ticks: { precision: 0 }, grid: { color: grid } } },
+        plugins: { legend: { position: 'bottom' } }
+      }
+    });
+    const total = d.bySport.data.reduce((a, b) => a + b, 0);
+    $('#sportEmpty').classList.toggle('d-none', total > 0);
+    $('#chartSport').classList.toggle('d-none', total === 0);
+    destroyChart('sport');
+    if (total > 0) {
+      APP.charts.sport = new Chart($('#chartSport'), {
+        type: 'doughnut',
+        data: { labels: d.bySport.labels, datasets: [{ data: d.bySport.data, backgroundColor: PALETTE, borderColor: surface, borderWidth: 2 }] },
+        options: { responsive: true, maintainAspectRatio: false, plugins: { legend: { position: 'bottom' } } }
+      });
+    }
+  }
+
+  function renderToday(list) {
+    if (!list.length) { $('#todayList').innerHTML = emptyState('วันนี้ไม่มีแมตช์', 'bi-calendar'); return; }
+    $('#todayList').innerHTML = list.map(m => '<div class="list-row"><div class="fw-semibold text-nowrap">' + esc(m.time) + '</div>' +
+      '<div class="flex-grow-1"><div>' + esc(m.teamAName) + ' <span class="score">' + (m.scoreA !== '' || m.scoreB !== '' ? esc(m.scoreA || '0') + ' – ' + esc(m.scoreB || '0') : 'vs') + '</span> ' + esc(m.teamBName) + '</div>' +
+      '<div class="small text-muted">' + esc(m.sport) + ' · ' + esc(m.venueName) + '</div></div>' + statusBadge(m.status) + '</div>').join('');
+  }
+
+  function renderPending(list) {
+    if (!list.length) { $('#pendingList').innerHTML = emptyState('ไม่มีทีมรออนุมัติ', 'bi-check2-all'); return; }
+    $('#pendingList').innerHTML = list.map(t => '<div class="list-row"><div class="flex-grow-1"><div class="fw-semibold">' + esc(t.name) + '</div>' +
+      '<div class="small text-muted">' + esc(t.sport) + ' · ' + esc(t.contactName) + ' · ' + esc(fmtDT(t.createdAt)) + '</div></div>' +
+      (t.source === 'Google Form' ? '<span class="badge text-bg-light border">ฟอร์ม</span>' : '') + '</div>').join('') +
+      '<button type="button" class="btn btn-sm btn-outline-primary mt-2" data-view="teams" data-preset="status|รออนุมัติ">ไปหน้าอนุมัติ <i class="bi bi-arrow-right"></i></button>';
+  }
+
+  /* ================= ตารางคะแนน ================= */
+  APP.standRows = [];
+  async function loadStandings() {
+    const sport = $('#standSport').value || APP.lookups.sports[0];
+    const box = $('#standTable');
+    if (!sport) { box.innerHTML = emptyState('ยังไม่มีชนิดกีฬา', 'bi-trophy'); return; }
+    box.innerHTML = skeleton(5);
+    try {
+      const r = await api('getStandings', APP.token, sport);
+      APP.standRows = r.rows.map((x, i) => Object.assign({ rank: i + 1 }, x));
+      if (!r.rows.length) { box.innerHTML = emptyState('ยังไม่มีทีมที่อนุมัติในกีฬานี้', 'bi-trophy'); return; }
+      box.innerHTML = '<div class="table-responsive"><table class="table table-hover align-middle mb-0 app-table text-center"><thead><tr>' +
+        '<th>อันดับ</th><th class="text-start">ทีม</th><th>แข่ง</th><th>ชนะ</th><th>เสมอ</th><th>แพ้</th><th>ได้</th><th>เสีย</th><th>ผลต่าง</th><th>คะแนน</th></tr></thead><tbody>' +
+        APP.standRows.map(x => '<tr><td>' + (x.rank <= 3 && x.played ? '<i class="bi bi-trophy-fill ' + ['text-warning', 'text-secondary', 'text-danger'][x.rank - 1] + '"></i> ' : '') + x.rank + '</td>' +
+          '<td class="text-start fw-semibold">' + esc(x.name) + '</td><td>' + x.played + '</td><td>' + x.won + '</td><td>' + x.drawn + '</td><td>' + x.lost + '</td>' +
+          '<td>' + x.gf + '</td><td>' + x.ga + '</td><td>' + (x.gd > 0 ? '+' : '') + x.gd + '</td><td class="fw-bold">' + x.points + '</td></tr>').join('') +
+        '</tbody></table></div>';
+    } catch (e) { box.innerHTML = errorBox(e.message, 'standings'); showError(e); }
+  }
+
+  /* ================= สนาม ================= */
+  function mapEmbed(q) { return MAPS_URL + '?q=' + encodeURIComponent(q) + '&output=embed'; }
+  function renderVenues() {
+    const list = APP.lookups.venues;
+    const box = $('#venueGrid');
+    if (!list.length) { box.innerHTML = '<div class="col-12"><div class="card"><div class="card-body">' + emptyState('ยังไม่มีสนามแข่ง', 'bi-geo-alt') + '</div></div></div>'; return; }
+    box.innerHTML = list.map(v => {
+      const q = v.address || v.name;
+      return '<div class="col-md-6 col-xl-4"><div class="card h-100">' +
+        '<div class="map-box"><iframe title="แผนที่ ' + esc(v.name) + '" loading="lazy" referrerpolicy="no-referrer-when-downgrade" src="' + esc(mapEmbed(q)) + '"></iframe></div>' +
+        '<div class="card-body"><h2 class="h6 fw-bold mb-1"><i class="bi bi-geo-alt-fill text-danger me-1"></i>' + esc(v.name) + '</h2>' +
+        '<p class="small text-muted mb-2">' + esc(v.address) + '</p>' + (v.note ? '<p class="small mb-2">' + esc(v.note) + '</p>' : '') +
+        '<div class="d-flex flex-wrap gap-2"><a class="btn btn-primary btn-sm" target="_blank" rel="noopener" href="' + esc(MAPS_DIR + encodeURIComponent(q)) + '"><i class="bi bi-sign-turn-right me-1"></i>นำทาง</a>' +
+        (isAdmin() ? '<div class="btn-group btn-group-sm">' + actBtn('edit-venue', 'venues', v.id, 'bi-pencil', 'outline-secondary', 'แก้ไข') + actBtn('delete-venue', 'venues', v.id, 'bi-trash', 'outline-danger', 'ลบ') + '</div>' : '') +
+        '</div></div></div></div>';
+    }).join('');
+  }
+
+  function openVenueModal(v) {
+    const f = $('#venueForm');
+    f.reset(); clearInvalid(f);
+    $('#venueModalTitle').textContent = v ? 'แก้ไขสนาม' : 'เพิ่มสนาม';
+    $('#vId').value = v ? v.id : '';
+    $('#vName').value = v ? v.name : '';
+    $('#vAddress').value = v ? v.address : '';
+    $('#vNote').value = v ? (v.note || '') : '';
+    $('#vMapBox').classList.add('d-none');
+    $('#vMapBox').innerHTML = '';
+    modal('#venueModal').show();
+  }
+
+  /* ================= ทีม ================= */
+  function openTeamModal(r) {
+    const f = $('#teamForm');
+    f.reset(); clearInvalid(f);
+    const opts = sportOpts();
+    if (r && r.sport && !opts.some(o => o[0] === r.sport)) opts.push([r.sport, r.sport]);
+    fillSelect($('#tSport'), opts, 'เลือกชนิดกีฬา');
+    $('#teamModalTitle').textContent = r ? 'แก้ไขทีม' : 'เพิ่มทีม';
+    $('#tId').value = r ? r.id : '';
+    $('#tName').value = r ? r.name : '';
+    $('#tSport').value = r ? r.sport : '';
+    $('#tContact').value = r ? r.contactName : '';
+    $('#tPhone').value = r ? r.phone : '';
+    $('#tEmail').value = r ? r.email : '';
+    $('#tFee').value = r ? r.fee : (APP.settings.fee || 0);
+    $('#tPay').value = r ? (r.paymentStatus || 'ค้างชำระ') : 'ค้างชำระ';
+    $('#tNote').value = r ? (r.note || '') : '';
+    modal('#teamModal').show();
+  }
+
+  async function changeTeamStatus(id, status, btn) {
+    setBusy(btn, true, '');
+    try {
+      const r = await api('setTeamStatus', APP.token, id, status);
+      toast(r.message);
+      loadTable('teams');
+      refreshLookups();
+    } catch (e) { showError(e); } finally { setBusy(btn, false); }
+  }
+
+  /* ================= นักกีฬา ================= */
+  function openAthleteModal(r) {
+    const f = $('#athleteForm');
+    f.reset(); clearInvalid(f);
+    APP.pendingPhoto = null;
+    const opts = teamOpts(t => t.status !== 'ปฏิเสธ' || (r && t.id === r.teamId));
+    fillSelect($('#aTeam'), opts, opts.length ? 'เลือกทีม' : 'ยังไม่มีทีม — เพิ่มทีมก่อน');
+    $('#athleteModalTitle').textContent = r ? 'แก้ไขนักกีฬา' : 'เพิ่มนักกีฬา';
+    $('#aId').value = r ? r.id : '';
+    $('#aTeam').value = r ? r.teamId : ($('#athTeamFilter').value || '');
+    $('#aName').value = r ? r.name : '';
+    $('#aNid').value = r ? (r.nationalId || '') : '';
+    $('#aPhone').value = r ? (r.phone || '') : '';
+    $('#aBirth').value = r ? (r.birthDate || '') : '';
+    const img = $('#aPhotoPreview'), hint = $('#aPhotoHint');
+    img.classList.add('d-none'); img.removeAttribute('src');
+    hint.textContent = 'ยังไม่มีรูป';
+    if (r && r.hasPhoto) {
+      hint.textContent = 'กำลังโหลดรูปเดิม…';
+      api('getPhoto', APP.token, 'athletes', r.id).then(res => {
+        if ($('#aId').value !== r.id || APP.pendingPhoto) return;
+        img.src = res.dataUrl; img.classList.remove('d-none'); hint.textContent = 'รูปปัจจุบัน (ถ่ายใหม่เพื่อเปลี่ยน)';
+      }).catch(e => { hint.textContent = 'โหลดรูปเดิมไม่สำเร็จ: ' + e.message; });
+    }
+    modal('#athleteModal').show();
+  }
+
+  /* ================= แมตช์ ================= */
+  function fillMatchTeams(row) {
+    const sp = $('#mSport').value;
+    const keep = row ? [row.teamAId, row.teamBId] : [];
+    const opts = APP.lookups.teams.filter(t => t.sport === sp && (t.status === 'อนุมัติ' || keep.indexOf(t.id) >= 0)).map(t => [t.id, t.name]);
+    const ph = !sp ? 'เลือกชนิดกีฬาก่อน' : (opts.length ? 'เลือกทีม' : 'ยังไม่มีทีมที่อนุมัติในกีฬานี้');
+    fillSelect($('#mTeamA'), opts, ph, true);
+    fillSelect($('#mTeamB'), opts, ph, true);
+  }
+
+  function openMatchModal(r) {
+    const f = $('#matchForm');
+    f.reset(); clearInvalid(f);
+    $('#matchModalTitle').textContent = r ? 'แก้ไขกำหนดการแมตช์' : 'เพิ่มแมตช์';
+    $('#mId').value = r ? r.id : '';
+    fillSelect($('#mSport'), sportOpts(), 'เลือกชนิดกีฬา');
+    fillSelect($('#mVenue'), APP.lookups.venues.map(v => [v.id, v.name]), APP.lookups.venues.length ? 'เลือกสนาม' : 'ยังไม่มีสนาม — เพิ่มที่เมนูสนามแข่งก่อน');
+    fillSelect($('#mRef'), APP.lookups.referees.map(u => [u.id, u.name + (u.role === 'admin' ? ' (แอดมิน)' : ' (กรรมการ)')]), 'ไม่ระบุ (กรรมการคนใดก็บันทึกผลได้)');
+    if (r) {
+      $('#mDate').value = r.date; $('#mTime').value = r.time; $('#mSport').value = r.sport;
+      fillMatchTeams(r);
+      $('#mTeamA').value = r.teamAId; $('#mTeamB').value = r.teamBId;
+      $('#mVenue').value = r.venueId; $('#mRef').value = r.refereeId || '';
+    } else {
+      $('#mDate').value = todayStr(); $('#mTime').value = '09:00';
+      fillMatchTeams(null);
+    }
+    modal('#matchModal').show();
+  }
+
+  /* ----- บันทึกผลแบบ autosave (debounce ~1 วินาที) ----- */
+  const RS = { id: null, timer: null, saving: false, dirty: false, again: false, changed: false };
+
+  function setSaveState(state, msg) {
+    const el = $('#rSaveState');
+    const d = new Date();
+    const t = pad(d.getHours()) + ':' + pad(d.getMinutes()) + ':' + pad(d.getSeconds());
+    const map = {
+      idle: ['text-muted', '<i class="bi bi-cloud"></i>', 'บันทึกอัตโนมัติเมื่อหยุดพิมพ์'],
+      pending: ['text-muted', '<i class="bi bi-pencil"></i>', 'กำลังแก้ไข…'],
+      saving: ['text-primary', '<span class="spinner-border spinner-border-sm"></span>', 'กำลังบันทึก…'],
+      saved: ['text-success', '<i class="bi bi-cloud-check"></i>', 'บันทึกแล้ว ' + t],
+      error: ['text-danger', '<i class="bi bi-exclamation-triangle"></i>', msg || 'บันทึกไม่สำเร็จ']
+    };
+    const m = map[state];
+    el.className = 'save-state mb-3 ' + m[0];
+    el.innerHTML = m[1] + '<span>' + esc(m[2]) + '</span>';
+  }
+
+  function readResult() {
+    return { scoreA: $('#rScoreA').value.trim(), scoreB: $('#rScoreB').value.trim(), status: $('#rStatus').value, note: $('#rNote').value };
+  }
+
+  function resultChanged() {
+    if (!RS.id) return;
+    RS.dirty = true;
+    setSaveState('pending');
+    clearTimeout(RS.timer);
+    RS.timer = setTimeout(flushResult, 1000);
+  }
+
+  async function flushResult() {
+    clearTimeout(RS.timer);
+    if (!RS.dirty || !RS.id) return;
+    if (RS.saving) { RS.again = true; return; }
+    const p = readResult();
+    const scoreOk = v => v === '' || /^\d{1,3}$/.test(v);
+    if (!scoreOk(p.scoreA) || !scoreOk(p.scoreB)) { setSaveState('error', 'สกอร์ต้องเป็นตัวเลข 0–999'); return; }
+    if (p.status === 'จบแล้ว' && (p.scoreA === '' || p.scoreB === '')) { setSaveState('error', 'ใส่สกอร์ทั้งสองทีมก่อนตั้งสถานะ "จบแล้ว"'); return; }
+    RS.saving = true;
+    RS.dirty = false;
+    setSaveState('saving');
+    const id = RS.id;
+    try {
+      await api('saveMatchResult', APP.token, id, p);
+      RS.changed = true;
+      if (RS.id === id) setSaveState('saved');
+    } catch (e) {
+      RS.dirty = true;
+      if (RS.id === id) setSaveState('error', 'บันทึกไม่สำเร็จ: ' + e.message);
+    } finally {
+      RS.saving = false;
+      if (RS.again) { RS.again = false; flushResult(); }
+    }
+  }
+
+  function showResultPhoto(url) {
+    const img = $('#rPhotoPreview');
+    img.src = url; img.classList.remove('d-none');
+    $('#rPhotoEmpty').classList.add('d-none');
+  }
+
+  function openResultModal(r) {
+    if (!r.canEdit) { showError('คุณไม่ได้เป็นกรรมการของแมตช์นี้ จึงบันทึกผลไม่ได้'); return; }
+    clearTimeout(RS.timer);
+    Object.assign(RS, { id: r.id, dirty: false, again: false, changed: false, saving: false });
+    $('#rTitle').textContent = r.teamAName + ' vs ' + r.teamBName;
+    $('#rMeta').textContent = fmtDate(r.date) + ' ' + r.time + ' น. · ' + r.sport + ' · ' + r.venueName;
+    $('#rTeamA').textContent = r.teamAName;
+    $('#rTeamB').textContent = r.teamBName;
+    $('#rScoreA').value = r.scoreA || '';
+    $('#rScoreB').value = r.scoreB || '';
+    $('#rStatus').value = r.status || 'กำหนดการ';
+    $('#rNote').value = r.note || '';
+    setSaveState('idle');
+    const img = $('#rPhotoPreview'), empty = $('#rPhotoEmpty');
+    img.classList.add('d-none'); img.removeAttribute('src');
+    empty.classList.remove('d-none');
+    empty.textContent = r.hasPhoto ? 'กำลังโหลดรูป…' : 'ยังไม่มีรูป';
+    if (r.hasPhoto) {
+      api('getPhoto', APP.token, 'matches', r.id).then(res => { if (RS.id === r.id) showResultPhoto(res.dataUrl); })
+        .catch(e => { if (RS.id === r.id) empty.textContent = 'โหลดรูปไม่สำเร็จ: ' + e.message; });
+    }
+    modal('#resultModal').show();
+  }
+
+  /* ================= กล้อง ================= */
+  const CAM = { stream: null, resolve: null, done: false };
+
+  function camMsg(text) { const el = $('#camMsg'); el.textContent = text; el.classList.toggle('d-none', !text); }
+
+  function stopCamera() {
+    if (CAM.stream) { CAM.stream.getTracks().forEach(t => t.stop()); CAM.stream = null; }
+    const v = $('#camVideo');
+    if (v) v.srcObject = null;
+  }
+
+  function openCamera(title) {
+    return new Promise(function (resolve) {
+      CAM.resolve = resolve;
+      CAM.done = false;
+      $('#cameraTitle').textContent = title || 'ถ่ายรูป';
+      camMsg('');
+      $('#camFile').value = '';
+      $('#camLiveWrap').classList.add('d-none');
+      $('#camInApp').classList.toggle('d-none', !IN_APP);
+      modal('#cameraModal').show();
+    });
+  }
+
+  async function startLive() {
+    const wrap = $('#camLiveWrap');
+    if (!LIVE_CAM) { camMsg('หน้านี้เปิดกล้องสดไม่ได้ ใช้ปุ่ม "ถ่าย / เลือกรูปจากเครื่อง" ด้านล่างแทนได้'); return; }
+    if (IN_APP) { camMsg('ในแอป LINE/Facebook ใช้ปุ่มเลือกรูปด้านล่าง หรือกด "เปิดในเบราว์เซอร์" เพื่อใช้กล้องสด'); return; }
+    try {
+      const s = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'environment' }, audio: false });
+      if (!$('#cameraModal').classList.contains('show')) { s.getTracks().forEach(t => t.stop()); return; }
+      CAM.stream = s;
+      const v = $('#camVideo');
+      v.srcObject = s;
+      try { await v.play(); } catch (pe) { }
+      wrap.classList.remove('d-none');
+    } catch (err) {
+      wrap.classList.add('d-none');
+      const name = err && err.name;
+      camMsg(name === 'NotAllowedError' ? 'เปิดกล้องไม่ได้ (ไม่ได้รับอนุญาต) ใช้ปุ่มเลือกรูปแทนได้'
+        : name === 'NotFoundError' ? 'ไม่พบกล้องในอุปกรณ์นี้ ใช้ปุ่มเลือกรูปแทนได้'
+          : 'เปิดกล้องไม่ได้ ใช้ปุ่มเลือกรูปแทนได้');
+    }
+  }
+
+  function resizeToJpeg(src, w, h) {
+    const max = 1280;
+    const sc = Math.min(1, max / Math.max(w, h));
+    const c = document.createElement('canvas');
+    c.width = Math.max(1, Math.round(w * sc));
+    c.height = Math.max(1, Math.round(h * sc));
+    c.getContext('2d').drawImage(src, 0, 0, c.width, c.height);
+    return c.toDataURL('image/jpeg', 0.8);
+  }
+
+  function finishCamera(url) {
+    CAM.done = true;
+    const r = CAM.resolve;
+    CAM.resolve = null;
+    stopCamera();
+    modal('#cameraModal').hide();
+    if (r) r(url);
+  }
+
+  function fileToJpeg(file) {
+    return new Promise(function (resolve, reject) {
+      if (!file || String(file.type).indexOf('image') !== 0) { reject(new Error('กรุณาเลือกไฟล์รูปภาพ')); return; }
+      const url = URL.createObjectURL(file);
+      const img = new Image();
+      img.onload = function () {
+        try { resolve(resizeToJpeg(img, img.naturalWidth, img.naturalHeight)); } catch (e) { reject(e); } finally { URL.revokeObjectURL(url); }
+      };
+      img.onerror = function () { URL.revokeObjectURL(url); reject(new Error('อ่านไฟล์รูปไม่ได้ ลองเลือกรูปอื่น')); };
+      img.src = url;
+    });
+  }
+
+  async function openPhoto(kind, id, title) {
+    $('#photoTitle').textContent = title || 'รูป';
+    const img = $('#photoImg');
+    img.classList.add('d-none'); img.removeAttribute('src'); img.alt = title || 'รูป';
+    $('#photoLoading').classList.remove('d-none');
+    modal('#photoModal').show();
+    try {
+      const r = await api('getPhoto', APP.token, kind, id);
+      img.src = r.dataUrl;
+      img.classList.remove('d-none');
+    } catch (e) {
+      modal('#photoModal').hide();
+      showError(e);
+    } finally {
+      $('#photoLoading').classList.add('d-none');
+    }
+  }
+
+  /* ================= ผู้ใช้ ================= */
+  async function loadUsers() {
+    const box = $('#userTable');
+    box.innerHTML = skeleton(4);
+    try {
+      const r = await api('listUsers', APP.token);
+      APP.users = r.users;
+      renderUsers();
+    } catch (e) { box.innerHTML = errorBox(e.message, 'users'); showError(e); }
+  }
+
+  function renderUsers() {
+    const box = $('#userTable');
+    if (!APP.users.length) { box.innerHTML = emptyState('ยังไม่มีผู้ใช้', 'bi-person'); return; }
+    box.innerHTML = '<div class="table-responsive"><table class="table table-hover align-middle mb-0 app-table"><thead><tr><th>ชื่อ</th><th>ชื่อผู้ใช้</th><th>สิทธิ์</th><th>สถานะ</th><th class="text-end"></th></tr></thead><tbody>' +
+      APP.users.map(u => '<tr><td class="fw-semibold">' + esc(u.name) + (u.isMe ? ' <span class="badge text-bg-light border">คุณ</span>' : '') + '</td>' +
+        '<td>' + esc(u.username) + '</td><td>' + (u.role === 'admin' ? '<span class="badge text-bg-primary">แอดมิน</span>' : '<span class="badge text-bg-info">กรรมการ</span>') + '</td>' +
+        '<td>' + (u.active ? '<span class="text-success"><i class="bi bi-check-circle me-1"></i>ใช้งาน</span>' : '<span class="text-muted"><i class="bi bi-slash-circle me-1"></i>ปิดใช้งาน</span>') +
+        (u.locked ? '<div class="small text-danger"><i class="bi bi-lock me-1"></i>ล็อกชั่วคราว</div>' : '') + '</td>' +
+        '<td class="text-end"><div class="btn-group btn-group-sm">' + actBtn('edit-user', 'users', u.id, 'bi-pencil', 'outline-secondary', 'แก้ไข') +
+        (u.isMe ? '' : actBtn('delete-user', 'users', u.id, 'bi-trash', 'outline-danger', 'ลบ')) + '</div></td></tr>').join('') +
+      '</tbody></table></div>';
+  }
+
+  function openUserModal(u) {
+    const f = $('#userForm');
+    f.reset(); clearInvalid(f);
+    $('#userModalTitle').textContent = u ? 'แก้ไขผู้ใช้' : 'เพิ่มผู้ใช้';
+    $('#uId').value = u ? u.id : '';
+    $('#uUsername').value = u ? u.username : '';
+    $('#uUsername').disabled = !!u;
+    $('#uName').value = u ? u.name : '';
+    $('#uRole').value = u ? u.role : 'referee';
+    $('#uActive').checked = u ? u.active : true;
+    $('#uPasswordLabel').textContent = u ? 'ตั้งรหัสผ่านใหม่ (เว้นว่างถ้าไม่เปลี่ยน)' : 'รหัสผ่าน';
+    $('#uPasswordHint').textContent = u ? 'ถ้าตั้งใหม่ ผู้ใช้คนนี้จะถูกออกจากระบบทุกเครื่องและปลดล็อกบัญชี' : 'อย่างน้อย 6 ตัวอักษร แจ้งให้ผู้ใช้เปลี่ยนเองภายหลังได้';
+    modal('#userModal').show();
+  }
+
+  /* ================= ตั้งค่า ================= */
+  function renderAutomation(a) {
+    $('#autoStatus').innerHTML = '<span class="badge ' + (a.on ? 'text-bg-success' : 'text-bg-secondary') + ' me-1">' + (a.on ? 'เปิด' : 'ปิด') + '</span>' + esc(a.text);
+    $('#autoDisableBtn').classList.toggle('d-none', !a.on);
+  }
+
+  function renderLinks(s) {
+    const links = [
+      [s.sheetUrl, 'bi-table', 'ชีตข้อมูล (Google Sheet)'],
+      [s.folderUrl, 'bi-folder2-open', 'โฟลเดอร์รูปและเกียรติบัตร (Google Drive)'],
+      [s.formUrl, 'bi-ui-checks', 'ลิงก์ใบสมัครสำหรับแจกทีม (Google Form)'],
+      [s.formEditUrl, 'bi-pencil-square', 'แก้ไขคำถามใน Google Form'],
+      [s.templateUrl, 'bi-file-earmark-richtext', 'ต้นแบบเกียรติบัตร (Google Doc)']
+    ];
+    $('#stLinks').innerHTML = links.map(l => l[0]
+      ? '<a class="btn btn-outline-secondary text-start" target="_blank" rel="noopener" href="' + esc(l[0]) + '"><i class="bi ' + l[1] + ' me-2"></i>' + esc(l[2]) + '</a>'
+      : '<div class="btn btn-outline-secondary text-start disabled"><i class="bi ' + l[1] + ' me-2"></i>' + esc(l[2]) + ' <span class="small">(ยังไม่ได้สร้าง)</span></div>').join('');
+  }
+
+  async function loadSettings() {
+    $('#autoStatus').textContent = 'กำลังตรวจสอบ…';
+    $('#stLinks').innerHTML = skeleton(3);
+    try {
+      const s = await api('getSettings', APP.token);
+      $('#stEvent').value = s.eventName;
+      $('#stSports').value = s.sports.join('\n');
+      $('#stFee').value = s.fee;
+      $('#stEmail').value = s.adminEmail;
+      renderAutomation(s.automation);
+      renderLinks(s);
+      $('#mailQuota').textContent = s.mailQuota === null || s.mailQuota === undefined ? '-' : fmtNum(s.mailQuota) + ' ฉบับ';
+    } catch (e) {
+      $('#stLinks').innerHTML = errorBox(e.message, 'settings');
+      showError(e);
+    }
+  }
+
+  /* ================= ผูกเหตุการณ์ ================= */
+  function bindEvents() {
+    $$('.theme-toggle').forEach(b => b.addEventListener('click', () => applyTheme(!document.documentElement.classList.contains('dark'))));
+
+    /* ----- ตั้งค่าครั้งแรก ----- */
+    $('#setupForm').addEventListener('submit', async function (ev) {
+      ev.preventDefault();
+      const f = ev.currentTarget;
+      const ok = validateFields(f, [
+        ['suEvent', v => v.length > 0, 'กรุณากรอกชื่อรายการแข่งขัน'],
+        ['suName', v => v.length > 0, 'กรุณากรอกชื่อ-นามสกุล'],
+        ['suUser', v => /^[a-zA-Z0-9._-]{3,30}$/.test(v), 'ใช้ a-z, 0-9, จุด, ขีด ยาว 3–30 ตัว'],
+        ['suPass', v => v.length >= 6, 'รหัสผ่านอย่างน้อย 6 ตัวอักษร'],
+        ['suPass2', v => v === $('#suPass').value.trim(), 'รหัสผ่านไม่ตรงกัน'],
+        ['suEmail', v => !v || EMAIL_RE.test(v), 'รูปแบบอีเมลไม่ถูกต้อง']
+      ]);
+      if (!ok) return;
+      const btn = f.querySelector('[type=submit]');
+      $('#setupAlert').classList.add('d-none');
+      setBusy(btn, true, 'กำลังตั้งค่าระบบ… (อาจใช้เวลาสักครู่)');
+      try {
+        const r = await api('setupFirstAdmin', {
+          eventName: $('#suEvent').value.trim(), name: $('#suName').value.trim(), username: $('#suUser').value.trim(),
+          password: $('#suPass').value, email: $('#suEmail').value.trim()
+        });
+        saveToken(r.token, false);
+        const b = await api('getBootstrap', r.token);
+        enterApp(b);
+        toast('ตั้งค่าเรียบร้อย ยินดีต้อนรับ');
+      } catch (e) {
+        const a = $('#setupAlert');
+        a.textContent = e.message;
+        a.classList.remove('d-none');
+      } finally { setBusy(btn, false); }
+    });
+
+    /* ----- เข้าสู่ระบบ ----- */
+    $('#loginForm').addEventListener('submit', async function (ev) {
+      ev.preventDefault();
+      const f = ev.currentTarget;
+      const ok = validateFields(f, [
+        ['liUser', v => v.length > 0, 'กรุณากรอกชื่อผู้ใช้'],
+        ['liPass', v => v.length > 0, 'กรุณากรอกรหัสผ่าน']
+      ]);
+      if (!ok) return;
+      const btn = f.querySelector('[type=submit]');
+      $('#loginAlert').classList.add('d-none');
+      setBusy(btn, true, 'กำลังตรวจสอบ…');
+      try {
+        const remember = $('#liRemember').checked;
+        const r = await api('login', $('#liUser').value.trim(), $('#liPass').value, remember);
+        saveToken(r.token, remember);
+        const b = await api('getBootstrap', r.token);
+        $('#liPass').value = '';
+        enterApp(b);
+        toast('ยินดีต้อนรับ ' + b.user.name);
+      } catch (e) {
+        showLoginAlert(e.message, 'danger');
+      } finally { setBusy(btn, false); }
+    });
+
+    $('#logoutBtn').addEventListener('click', async function () {
+      const t = APP.token;
+      clearToken();
+      APP.user = null;
+      stopCamera();
+      showScreen('login');
+      $('#loginAlert').classList.add('d-none');
+      toast('ออกจากระบบแล้ว', 'secondary');
+      try { if (t) await rpc('logout', t); } catch (e) { }
+    });
+
+    $('#changePwBtn').addEventListener('click', function () {
+      const f = $('#pwForm'); f.reset(); clearInvalid(f);
+      modal('#pwModal').show();
+    });
+    $('#pwForm').addEventListener('submit', async function (ev) {
+      ev.preventDefault();
+      const f = ev.currentTarget;
+      const ok = validateFields(f, [
+        ['pwOld', v => v.length > 0, 'กรุณากรอกรหัสผ่านเดิม'],
+        ['pwNew', v => v.length >= 6, 'รหัสผ่านใหม่อย่างน้อย 6 ตัวอักษร'],
+        ['pwNew2', v => v === $('#pwNew').value.trim(), 'รหัสผ่านไม่ตรงกัน']
+      ]);
+      if (!ok) return;
+      const btn = f.querySelector('[type=submit]');
+      setBusy(btn, true);
+      try {
+        const r = await api('changeMyPassword', APP.token, $('#pwOld').value, $('#pwNew').value);
+        modal('#pwModal').hide();
+        toast(r.message);
+      } catch (e) { showError(e); } finally { setBusy(btn, false); }
+    });
+
+    /* ----- คลิกทั่วไป (เมนู ตาราง ชิป ส่งออก) ----- */
+    document.addEventListener('click', function (ev) {
+      const nav = ev.target.closest('[data-view]');
+      if (nav && APP.user) {
+        const preset = nav.dataset.preset;
+        if (preset && TABLES[nav.dataset.view]) {
+          const parts = preset.split('|');
+          const st = tstate(nav.dataset.view);
+          st.filters = {}; st.filters[parts[0]] = parts[1]; st.page = 1; st.q = '';
+          const s = $('[data-search="' + nav.dataset.view + '"]'); if (s) s.value = '';
+          renderChips(nav.dataset.view);
+        }
+        showView(nav.dataset.view);
+        return;
+      }
+      const sortBtn = ev.target.closest('[data-sort]');
+      if (sortBtn) {
+        const e = sortBtn.dataset.sort, st = tstate(e), k = sortBtn.dataset.key;
+        if (st.sort === k) st.dir = st.dir === 'asc' ? 'desc' : 'asc'; else { st.sort = k; st.dir = 'asc'; }
+        st.page = 1;
+        loadTable(e);
+        return;
+      }
+      const pg = ev.target.closest('[data-page]');
+      if (pg && !pg.disabled) {
+        const st = tstate(pg.dataset.entity);
+        st.page = Number(pg.dataset.page);
+        loadTable(pg.dataset.entity);
+        return;
+      }
+      const chip = ev.target.closest('[data-chip]');
+      if (chip) {
+        const e = chip.dataset.chip, st = tstate(e);
+        st.filters[chip.dataset.key] = chip.dataset.value;
+        st.page = 1;
+        renderChips(e);
+        loadTable(e);
+        return;
+      }
+      const ex = ev.target.closest('[data-export]');
+      if (ex) { exportCsv(ex.dataset.export, ex); return; }
+      const pr = ev.target.closest('[data-print]');
+      if (pr) { printEntity(pr.dataset.print, pr); return; }
+      const rl = ev.target.closest('[data-reload]');
+      if (rl) { loadView(rl.dataset.reload); }
+    });
+
+    document.addEventListener('input', function (ev) {
+      const s = ev.target.closest('[data-search]');
+      if (!s) return;
+      const e = s.dataset.search;
+      const st = tstate(e);
+      if (!st.debounced) st.debounced = debounce(function (v) { st.q = v; st.page = 1; loadTable(e); }, 400);
+      st.debounced(s.value.trim());
+    });
+
+    document.addEventListener('change', function (ev) {
+      const ps = ev.target.closest('[data-pagesize]');
+      if (ps) { const st = tstate(ps.dataset.pagesize); st.pageSize = Number(ps.value); st.page = 1; loadTable(ps.dataset.pagesize); return; }
+      const fs = ev.target.closest('[data-filter-select]');
+      if (fs) { const e = fs.dataset.filterSelect, st = tstate(e); st.filters[fs.dataset.key] = fs.value; st.page = 1; loadTable(e); }
+    });
+
+    /* ----- ปุ่มการทำงานในแถว ----- */
+    document.addEventListener('click', async function (ev) {
+      const el = ev.target.closest('[data-act]');
+      if (!el) return;
+      const act = el.dataset.act, id = el.dataset.id, entity = el.dataset.entity;
+      const row = TSTATE[entity] ? (TSTATE[entity].rows || []).find(r => r.id === id) : null;
+      try {
+        if (act === 'approve-team') return changeTeamStatus(id, 'อนุมัติ', el);
+        if (act === 'reject-team') {
+          if (await confirmDialog('ปฏิเสธใบสมัครทีม "' + (row ? row.name : '') + '" ใช่ไหม? (ระบบจะส่งอีเมลแจ้งทีมถ้ามีอีเมล)', { danger: true, okText: 'ปฏิเสธ' })) changeTeamStatus(id, 'ปฏิเสธ', el);
+          return;
+        }
+        if (act === 'edit-team') return openTeamModal(row);
+        if (act === 'toggle-pay') {
+          const next = row && row.paymentStatus === 'ชำระแล้ว' ? 'ค้างชำระ' : 'ชำระแล้ว';
+          setBusy(el, true, '');
+          try { const r = await api('setTeamPayment', APP.token, id, next); toast(r.message); loadTable('teams'); }
+          finally { setBusy(el, false); }
+          return;
+        }
+        if (act === 'delete-team') {
+          if (!(await confirmDialog('ลบทีม "' + (row ? row.name : '') + '" ใช่ไหม? ลบแล้วกู้คืนไม่ได้', { danger: true, okText: 'ลบ' }))) return;
+          const r = await api('deleteTeam', APP.token, id);
+          toast(r.message); loadTable('teams'); refreshLookups();
+          return;
+        }
+        if (act === 'edit-athlete') return openAthleteModal(row);
+        if (act === 'delete-athlete') {
+          if (!(await confirmDialog('ลบนักกีฬา "' + (row ? row.name : '') + '" ใช่ไหม?', { danger: true, okText: 'ลบ' }))) return;
+          const r = await api('deleteAthlete', APP.token, id);
+          toast(r.message); loadTable('athletes');
+          return;
+        }
+        if (act === 'view-photo') return openPhoto(entity, id, row ? (row.name || (row.teamAName + ' vs ' + row.teamBName)) : 'รูป');
+        if (act === 'result-match') return row && openResultModal(row);
+        if (act === 'edit-match') return openMatchModal(row);
+        if (act === 'delete-match') {
+          if (!(await confirmDialog('ลบแมตช์ ' + (row ? row.teamAName + ' vs ' + row.teamBName : '') + ' ใช่ไหม?', { danger: true, okText: 'ลบ' }))) return;
+          const r = await api('deleteMatch', APP.token, id);
+          toast(r.message); loadTable('matches');
+          return;
+        }
+        if (act === 'edit-venue') return openVenueModal(APP.lookups.venues.find(v => v.id === id));
+        if (act === 'delete-venue') {
+          const v = APP.lookups.venues.find(x => x.id === id);
+          if (!(await confirmDialog('ลบสนาม "' + (v ? v.name : '') + '" ใช่ไหม?', { danger: true, okText: 'ลบ' }))) return;
+          const r = await api('deleteVenue', APP.token, id);
+          toast(r.message); await refreshLookups(); renderVenues();
+          return;
+        }
+        if (act === 'dl-cert') {
+          setBusy(el, true, '');
+          try {
+            const r = await api('getCertificatePdf', APP.token, id);
+            const bin = atob(r.base64);
+            const arr = new Uint8Array(bin.length);
+            for (let i = 0; i < bin.length; i++) arr[i] = bin.charCodeAt(i);
+            downloadBlob(new Blob([arr], { type: 'application/pdf' }), r.name);
+            toast('ดาวน์โหลดแล้ว');
+          } finally { setBusy(el, false); }
+          return;
+        }
+        if (act === 'delete-cert') {
+          if (!(await confirmDialog('ลบเกียรติบัตรของ "' + (row ? row.recipient : '') + '" ใช่ไหม? ไฟล์ PDF จะถูกย้ายไปถังขยะ', { danger: true, okText: 'ลบ' }))) return;
+          const r = await api('deleteCertificate', APP.token, id);
+          toast(r.message); loadTable('certificates');
+          return;
+        }
+        if (act === 'edit-user') return openUserModal(APP.users.find(u => u.id === id));
+        if (act === 'delete-user') {
+          const u = APP.users.find(x => x.id === id);
+          if (!(await confirmDialog('ลบผู้ใช้ "' + (u ? u.name : '') + '" ใช่ไหม? ผู้ใช้จะเข้าสู่ระบบไม่ได้อีก', { danger: true, okText: 'ลบ' }))) return;
+          const r = await api('deleteUser', APP.token, id);
+          toast(r.message); loadUsers(); refreshLookups();
+        }
+      } catch (e) { showError(e); }
+    });
+
+    /* ----- ฟอร์มทีม ----- */
+    $('#addTeamBtn').addEventListener('click', () => openTeamModal(null));
+    $('#teamForm').addEventListener('submit', async function (ev) {
+      ev.preventDefault();
+      const f = ev.currentTarget;
+      const ok = validateFields(f, [
+        ['tName', v => v.length > 0, 'กรุณากรอกชื่อทีม'],
+        ['tSport', v => !!v, 'กรุณาเลือกชนิดกีฬา'],
+        ['tContact', v => v.length > 0, 'กรุณากรอกชื่อผู้ติดต่อ'],
+        ['tPhone', v => PHONE_RE.test(v.replace(/[\s-]/g, '')), 'เบอร์โทรต้องขึ้นต้นด้วย 0 และมี 9–10 หลัก'],
+        ['tEmail', v => !v || EMAIL_RE.test(v), 'รูปแบบอีเมลไม่ถูกต้อง'],
+        ['tFee', v => v !== '' && !isNaN(Number(v)) && Number(v) >= 0, 'ค่าสมัครต้องเป็นตัวเลขตั้งแต่ 0 ขึ้นไป']
+      ]);
+      if (!ok) return;
+      const btn = f.querySelector('[type=submit]');
+      setBusy(btn, true);
+      try {
+        const r = await api('saveTeam', APP.token, {
+          id: $('#tId').value, name: $('#tName').value.trim(), sport: $('#tSport').value, contactName: $('#tContact').value.trim(),
+          phone: $('#tPhone').value.trim(), email: $('#tEmail').value.trim(), fee: $('#tFee').value, paymentStatus: $('#tPay').value, note: $('#tNote').value.trim()
+        });
+        modal('#teamModal').hide();
+        toast(r.message);
+        loadTable('teams');
+        refreshLookups();
+      } catch (e) { showError(e); } finally { setBusy(btn, false); }
+    });
+
+    /* ----- ฟอร์มนักกีฬา ----- */
+    $('#addAthleteBtn').addEventListener('click', () => openAthleteModal(null));
+    $('#aPhotoBtn').addEventListener('click', async function () {
+      const url = await openCamera('รูปนักกีฬา');
+      if (!url) return;
+      APP.pendingPhoto = url;
+      const img = $('#aPhotoPreview');
+      img.src = url; img.classList.remove('d-none');
+      $('#aPhotoHint').textContent = 'รูปใหม่ (จะบันทึกเมื่อกดบันทึก)';
+    });
+    $('#athleteForm').addEventListener('submit', async function (ev) {
+      ev.preventDefault();
+      const f = ev.currentTarget;
+      const ok = validateFields(f, [
+        ['aTeam', v => !!v, 'กรุณาเลือกทีม'],
+        ['aName', v => v.length > 0, 'กรุณากรอกชื่อนักกีฬา'],
+        ['aNid', v => !v || /^\d{13}$/.test(v.replace(/[\s-]/g, '')), 'เลขบัตรประชาชนต้องเป็นตัวเลข 13 หลัก'],
+        ['aPhone', v => !v || PHONE_RE.test(v.replace(/[\s-]/g, '')), 'เบอร์โทรต้องขึ้นต้นด้วย 0 และมี 9–10 หลัก']
+      ]);
+      if (!ok) return;
+      const btn = f.querySelector('[type=submit]');
+      setBusy(btn, true, APP.pendingPhoto ? 'กำลังอัปโหลดรูป…' : 'กำลังบันทึก…');
+      try {
+        const r = await api('saveAthlete', APP.token, {
+          id: $('#aId').value, teamId: $('#aTeam').value, name: $('#aName').value.trim(), nationalId: $('#aNid').value.trim(),
+          phone: $('#aPhone').value.trim(), birthDate: $('#aBirth').value, photo: APP.pendingPhoto || ''
+        });
+        APP.pendingPhoto = null;
+        modal('#athleteModal').hide();
+        toast(r.message);
+        loadTable('athletes');
+      } catch (e) { showError(e); } finally { setBusy(btn, false); }
+    });
+
+    /* ----- ฟอร์มแมตช์ ----- */
+    $('#addMatchBtn').addEventListener('click', () => openMatchModal(null));
+    $('#mSport').addEventListener('change', () => fillMatchTeams(null));
+    $('#matchForm').addEventListener('submit', async function (ev) {
+      ev.preventDefault();
+      const f = ev.currentTarget;
+      const ok = validateFields(f, [
+        ['mDate', v => /^\d{4}-\d{2}-\d{2}$/.test(v), 'กรุณาเลือกวันที่'],
+        ['mTime', v => /^\d{2}:\d{2}$/.test(v), 'กรุณาระบุเวลา'],
+        ['mSport', v => !!v, 'กรุณาเลือกชนิดกีฬา'],
+        ['mTeamA', v => !!v, 'กรุณาเลือกทีม A'],
+        ['mTeamB', v => !!v && v !== $('#mTeamA').value, 'กรุณาเลือกทีม B ที่ไม่ซ้ำกับทีม A'],
+        ['mVenue', v => !!v, 'กรุณาเลือกสนาม']
+      ]);
+      if (!ok) return;
+      const btn = f.querySelector('[type=submit]');
+      setBusy(btn, true);
+      try {
+        const r = await api('saveMatch', APP.token, {
+          id: $('#mId').value, date: $('#mDate').value, time: $('#mTime').value, sport: $('#mSport').value,
+          teamAId: $('#mTeamA').value, teamBId: $('#mTeamB').value, venueId: $('#mVenue').value, refereeId: $('#mRef').value
+        });
+        modal('#matchModal').hide();
+        toast(r.message);
+        loadTable('matches');
+      } catch (e) { showError(e); } finally { setBusy(btn, false); }
+    });
+
+    /* ----- บันทึกผล ----- */
+    $('#rScoreA').addEventListener('input', resultChanged);
+    $('#rScoreB').addEventListener('input', resultChanged);
+    $('#rNote').addEventListener('input', resultChanged);
+    $('#rStatus').addEventListener('change', resultChanged);
+    $('#resultModal').addEventListener('hidden.bs.modal', async function () {
+      if (RS.dirty) await flushResult();
+      const changed = RS.changed;
+      RS.id = null;
+      clearTimeout(RS.timer);
+      if (changed) {
+        if (APP.view === 'matches') loadTable('matches');
+        if (APP.view === 'dashboard') loadDashboard();
+      }
+    });
+    $('#rPhotoBtn').addEventListener('click', async function () {
+      const id = RS.id;
+      const url = await openCamera('รูปการแข่งขัน');
+      if (!url || !id) return;
+      const btn = $('#rPhotoBtn');
+      setBusy(btn, true, 'กำลังอัปโหลดรูป…');
+      try {
+        const r = await api('uploadMatchPhoto', APP.token, id, url);
+        RS.changed = true;
+        if (RS.id === id) showResultPhoto(url);
+        toast(r.message);
+      } catch (e) { showError(e); } finally { setBusy(btn, false); }
+    });
+
+    /* ----- กล้อง ----- */
+    $('#cameraModal').addEventListener('shown.bs.modal', startLive);
+    $('#cameraModal').addEventListener('hidden.bs.modal', function () {
+      stopCamera();
+      if (!CAM.done && CAM.resolve) { const r = CAM.resolve; CAM.resolve = null; r(null); }
+    });
+    $('#camCaptureBtn').addEventListener('click', function () {
+      const v = $('#camVideo');
+      if (!v.videoWidth) { camMsg('กล้องยังไม่พร้อม ลองอีกครั้ง'); return; }
+      finishCamera(resizeToJpeg(v, v.videoWidth, v.videoHeight));
+    });
+    $('#camFile').addEventListener('change', async function (ev) {
+      const file = ev.target.files && ev.target.files[0];
+      if (!file) return;
+      try { finishCamera(await fileToJpeg(file)); } catch (e) { camMsg(e.message); }
+    });
+    $('#camOpenExternal').addEventListener('click', function () {
+      location.href = location.origin + location.pathname + '?openExternalBrowser=1';
+    });
+
+    /* ----- สนาม ----- */
+    $('#addVenueBtn').addEventListener('click', () => openVenueModal(null));
+    $('#vPreviewBtn').addEventListener('click', function () {
+      const q = $('#vAddress').value.trim() || $('#vName').value.trim();
+      if (!q) { setInvalid($('#vAddress'), 'กรอกที่อยู่ก่อนดูแผนที่'); $('#vAddress').focus(); return; }
+      const box = $('#vMapBox');
+      box.innerHTML = '<iframe title="ตัวอย่างแผนที่" loading="lazy" src="' + esc(mapEmbed(q)) + '"></iframe>';
+      box.classList.remove('d-none');
+    });
+    $('#venueForm').addEventListener('submit', async function (ev) {
+      ev.preventDefault();
+      const f = ev.currentTarget;
+      const ok = validateFields(f, [
+        ['vName', v => v.length > 0, 'กรุณากรอกชื่อสนาม'],
+        ['vAddress', v => v.length > 0, 'กรุณากรอกที่อยู่สนาม']
+      ]);
+      if (!ok) return;
+      const btn = f.querySelector('[type=submit]');
+      setBusy(btn, true);
+      try {
+        const r = await api('saveVenue', APP.token, { id: $('#vId').value, name: $('#vName').value.trim(), address: $('#vAddress').value.trim(), note: $('#vNote').value.trim() });
+        modal('#venueModal').hide();
+        toast(r.message);
+        await refreshLookups();
+        renderVenues();
+      } catch (e) { showError(e); } finally { setBusy(btn, false); }
+    });
+
+    /* ----- ตารางคะแนน ----- */
+    $('#standSport').addEventListener('change', loadStandings);
+    $('#standPrint').addEventListener('click', function () {
+      if (!APP.standRows.length) { toast('ยังไม่มีข้อมูลให้พิมพ์', 'secondary'); return; }
+      printRows('ตารางคะแนน ' + $('#standSport').value,
+        [['rank', 'อันดับ'], ['name', 'ทีม'], ['played', 'แข่ง'], ['won', 'ชนะ'], ['drawn', 'เสมอ'], ['lost', 'แพ้'], ['gf', 'ได้'], ['ga', 'เสีย'], ['gd', 'ผลต่าง'], ['points', 'คะแนน']],
+        APP.standRows);
+    });
+
+    /* ----- เกียรติบัตร ----- */
+    const syncCertMode = () => $('#cRecipientWrap').classList.toggle('d-none', $('#cModeTeam').checked);
+    $('#cModeOne').addEventListener('change', syncCertMode);
+    $('#cModeTeam').addEventListener('change', syncCertMode);
+    $('#cTeam').addEventListener('change', async function () {
+      const teamId = this.value;
+      $('#cAthleteList').innerHTML = '';
+      if (!teamId) return;
+      try {
+        const r = await api('listRecords', APP.token, 'athletes', { filters: { teamId: teamId }, all: true });
+        if ($('#cTeam').value !== teamId) return;
+        $('#cAthleteList').innerHTML = r.rows.map(a => '<option value="' + esc(a.name) + '"></option>').join('');
+      } catch (e) { showError(e); }
+    });
+    $('#certForm').addEventListener('submit', async function (ev) {
+      ev.preventDefault();
+      const f = ev.currentTarget;
+      const mode = $('#cModeTeam').checked ? 'team' : 'one';
+      const rules = [['cTeam', v => !!v, 'กรุณาเลือกทีม']];
+      if (mode === 'one') rules.push(['cRecipient', v => v.length > 0, 'กรุณากรอกชื่อผู้รับ']);
+      rules.push(['cAward', v => v.length > 0, 'กรุณากรอกชื่อรางวัล']);
+      if (!validateFields(f, rules)) return;
+      const teamName = $('#cTeam').selectedOptions[0] ? $('#cTeam').selectedOptions[0].textContent : '';
+      if (mode === 'team' && !(await confirmDialog('ออกเกียรติบัตรให้นักกีฬาทุกคนในทีม ' + teamName + ' ใช่ไหม? (ใช้เวลาประมาณ 3–5 วินาทีต่อใบ)', { okText: 'สร้างเลย' }))) return;
+      const btn = f.querySelector('[type=submit]');
+      setBusy(btn, true, 'กำลังสร้างเกียรติบัตร… กรุณารอสักครู่');
+      try {
+        const r = await api('generateCertificates', APP.token, {
+          teamId: $('#cTeam').value, mode: mode, recipient: $('#cRecipient').value.trim(), award: $('#cAward').value.trim(), sendEmail: $('#cEmail').checked
+        });
+        toast(r.message, r.emailed === false && $('#cEmail').checked ? 'warning' : 'success');
+        $('#cRecipient').value = '';
+        loadTable('certificates');
+      } catch (e) { showError(e); } finally { setBusy(btn, false); }
+    });
+
+    /* ----- ผู้ใช้ ----- */
+    $('#addUserBtn').addEventListener('click', () => openUserModal(null));
+    $('#userForm').addEventListener('submit', async function (ev) {
+      ev.preventDefault();
+      const f = ev.currentTarget;
+      const isNew = !$('#uId').value;
+      const rules = [['uName', v => v.length > 0, 'กรุณากรอกชื่อ-นามสกุล']];
+      if (isNew) rules.unshift(['uUsername', v => /^[a-zA-Z0-9._-]{3,30}$/.test(v), 'ใช้ a-z, 0-9, จุด, ขีด ยาว 3–30 ตัว']);
+      rules.push(['uPassword', v => isNew ? v.length >= 6 : (!v || v.length >= 6), 'รหัสผ่านอย่างน้อย 6 ตัวอักษร']);
+      if (!validateFields(f, rules)) return;
+      const btn = f.querySelector('[type=submit]');
+      setBusy(btn, true);
+      try {
+        const r = await api('saveUser', APP.token, {
+          id: $('#uId').value, username: $('#uUsername').value.trim(), name: $('#uName').value.trim(),
+          role: $('#uRole').value, active: $('#uActive').checked, password: $('#uPassword').value
+        });
+        modal('#userModal').hide();
+        toast(r.message);
+        loadUsers();
+        refreshLookups();
+      } catch (e) { showError(e); } finally { setBusy(btn, false); }
+    });
+
+    /* ----- ตั้งค่า ----- */
+    $('#settingsForm').addEventListener('submit', async function (ev) {
+      ev.preventDefault();
+      const f = ev.currentTarget;
+      const sports = $('#stSports').value.split('\n').map(s => s.trim()).filter(Boolean);
+      const ok = validateFields(f, [
+        ['stEvent', v => v.length > 0, 'กรุณากรอกชื่อรายการแข่งขัน'],
+        ['stSports', () => sports.length > 0, 'ใส่ชนิดกีฬาอย่างน้อย 1 รายการ'],
+        ['stFee', v => v === '' || (!isNaN(Number(v)) && Number(v) >= 0), 'ค่าสมัครต้องเป็นตัวเลขตั้งแต่ 0 ขึ้นไป'],
+        ['stEmail', v => !v || EMAIL_RE.test(v), 'รูปแบบอีเมลไม่ถูกต้อง']
+      ]);
+      if (!ok) return;
+      const btn = f.querySelector('[type=submit]');
+      setBusy(btn, true);
+      try {
+        const r = await api('saveSettings', APP.token, { eventName: $('#stEvent').value.trim(), sports: sports, fee: $('#stFee').value, adminEmail: $('#stEmail').value.trim() });
+        APP.settings = r.settings;
+        APP.lookups.sports = r.settings.sports;
+        applyEventName();
+        refreshSelects();
+        Object.keys(TABLES).forEach(renderChips);
+        toast(r.message, r.message.indexOf('ไม่สำเร็จ') >= 0 ? 'warning' : 'success');
+      } catch (e) { showError(e); } finally { setBusy(btn, false); }
+    });
+    $('#autoEnableBtn').addEventListener('click', async function () {
+      const btn = this;
+      setBusy(btn, true, 'กำลังเปิด…');
+      try {
+        const r = await api('enableAutomation', APP.token);
+        renderAutomation(r.automation);
+        toast(r.message);
+        loadSettings();
+      } catch (e) { showError(e, 'เปิดการรับสมัครอัตโนมัติไม่สำเร็จ'); } finally { setBusy(btn, false); }
+    });
+    $('#autoDisableBtn').addEventListener('click', async function () {
+      if (!(await confirmDialog('ปิดการรับสมัครอัตโนมัติ? ใบสมัครจาก Google Form จะไม่เข้าระบบจนกว่าจะเปิดใหม่', { danger: true, okText: 'ปิด' }))) return;
+      const btn = this;
+      setBusy(btn, true, 'กำลังปิด…');
+      try {
+        const r = await api('disableAutomation', APP.token);
+        renderAutomation(r.automation);
+        toast(r.message, 'secondary');
+      } catch (e) { showError(e); } finally { setBusy(btn, false); }
+    });
+  }
+
+  /* ================= เริ่มทำงาน ================= */
+  async function boot() {
+    applyTheme(document.documentElement.classList.contains('dark'));
+    bindEvents();
+    if (!hasServer()) {
+      showScreen('login');
+      $('#previewNote').classList.remove('d-none');
+      return;
+    }
+    APP.token = loadToken();
+    try {
+      if (APP.token) {
+        const r = await rpc('getBootstrap', APP.token);
+        if (r && r.ok) { enterApp(r); return; }
+        clearToken();
+      }
+      const st = await api('getAuthState');
+      if (st.eventName) { APP.settings.eventName = st.eventName; applyEventName(); }
+      showScreen(st.needsSetup ? 'setup' : 'login');
+    } catch (e) {
+      showScreen('login');
+      showLoginAlert('เชื่อมต่อระบบไม่สำเร็จ: ' + e.message + ' (ลองรีเฟรชหน้า)', 'danger');
+    }
+  }
+
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', boot);
+  else boot();
+})();
+</script>
+
+</body>
+</html>
